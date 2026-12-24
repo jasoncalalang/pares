@@ -1,0 +1,29 @@
+{
+  "stores": [
+    {"id": "sm-supermarket", "type": "supermarket"},
+    {"id": "puregold", "type": "supermarket"},
+    {"id": "savemore", "type": "supermarket"},
+    {"id": "robinsons-supermarket", "type": "supermarket"},
+    {"id": "s-and-r", "type": "warehouseClub"},
+    {"id": "landers", "type": "warehouseClub"},
+    {"id": "waltermart", "type": "supermarket"},
+    {"id": "grabmart", "type": "online"},
+    {"id": "palengke", "type": "wetMarket"},
+    {"id": "sari-sari", "type": "sariSari"}
+  ],
+  "sells": {
+    "meat": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online"],
+    "poultry": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online"],
+    "fish": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online"],
+    "produce": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online"],
+    "fruit": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online"],
+    "aromatics": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online", "sariSari"],
+    "egg": ["wetMarket", "supermarket", "hypermarket", "warehouseClub", "online", "sariSari", "convenience"],
+    "grain": ["supermarket", "hypermarket", "warehouseClub", "wetMarket", "online", "sariSari", "convenience"],
+    "legume": ["supermarket", "hypermarket", "warehouseClub", "wetMarket", "online", "sariSari", "convenience"],
+    "oil": ["supermarket", "hypermarket", "warehouseClub", "wetMarket", "online", "sariSari", "convenience"],
+    "condiment": ["supermarket", "hypermarket", "warehouseClub", "wetMarket", "online", "sariSari", "convenience"],
+    "spice": ["supermarket", "hypermarket", "warehouseClub", "wetMarket", "online", "sariSari", "convenience"],
+    "pantry": ["supermarket", "hypermarket", "warehouseClub", "wetMarket", "online", "sariSari", "convenience"]
+  }
+}

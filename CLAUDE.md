@@ -39,6 +39,24 @@ MealPal PH.
   mapped, enums). Change the API on the server, copy `build/openapi.json` over,
   then make the app pass. A change an installed app cannot read goes under
   `/v2`; `/v1` keeps answering. CI runs both halves (`server.yml`, `android.yml`).
+- Prices: the weekly price checker (`server/anthropic/deployments/`) writes
+  `prices.json` to the price book; the server's `PriceIntake` checks every line
+  and `JdbcPriceBook` keeps it in Supabase Postgres (`server/supabase/migrations/`,
+  schema `pricebook`, not `public`). The agent never touches the database.
+  `PriceCheckerFilesTest` keeps the agent, its sandbox, the deployment's
+  ingredient list and `mealpal.prices.*` in step. Store tests are tagged
+  `postgres` and run in `./gradlew postgresTest` (`MEALPAL_TEST_DATABASE_URL`).
+- A finished price run arrives by webhook (`/webhooks/anthropic`, signed by
+  Anthropic, not part of the app's API or `openapi.json`) and `PriceCollector`
+  records it once. `PlanService.create` prices the plan through `PriceQuotes`
+  and `MealBank.pricedAt`, and the prices stay in the session's metadata
+  (`PlanMeta`): never re-read the price book for an existing plan. Without a
+  database the bank's estimates are used. `server/src/main/resources/stores.json`
+  is the server's copy of `groceryListFor`'s store rule;
+  `test/stores/server_stores_parity_test.dart` fails if they differ, so change
+  the catalog, the store tiles or the rule together with that file.
+  Everything runs on one machine (owner's choice for now, 2026-12-24: no
+  Supabase project yet): `server/README.md`, "Run it on your own machine".
 - `lib/state/plan_draft.dart`: one `ChangeNotifier` for the whole flow;
   `brief` is what the planner is asked for. `week_plan_controller.dart`
   drives a `Planner`: builds, polls, swaps, retries. The This week screen
@@ -61,8 +79,8 @@ MealPal PH.
   `sampleWeek().first`.
 - `lib/src/plan/grocery.dart`: `groceryListFor` sums every planned meal's
   ingredients by id across the week, rounds the amounts up, and files each
-  line under a picked store. Ingredient unit prices live in the bank; that
-  is where the price checker's price book will plug in later.
+  line under a picked store. In sample mode the unit prices are the bank's; in
+  server mode each ingredient arrives already priced.
 - `test/` mirrors `lib/`; `test/helpers.dart` has `host()`, `phone()`,
   `contrast()` and `paintedColor()`. `test/flutter_test_config.dart` loads
   the real Fraunces and Plus Jakarta Sans for every test, so widths and
@@ -176,8 +194,8 @@ The design is filtered with the antislop rules; keep it that way:
   <label>".
 - The grocery list labels its numbers in every mode (`groceryListNote`):
   "Amounts are what your meals use. Prices are rough estimates for now."
-  Remove the price half only once the price checker's price book feeds the
-  unit prices.
+  Keep the price half: the server uses checked prices where it has them and
+  estimates elsewhere, and the API does not yet say which is which.
 - Store assignment: each ingredient kind has an ordered list of store types
   that sell it, and the first picked stop of a listed type gets it (fresh
   kinds: wet market, supermarket, hypermarket, warehouse club, online;

@@ -70,9 +70,7 @@ A sound week:
   one, as far as the bank allows;
 - suits the goal: when losing weight, prefer the lighter, vegetable-heavy
   dishes and adjust portions rather than skipping meals;
-- uses dishes that can be cooked from what the person's stores sell. If a
-  price book is mounted, read it first and avoid dishes whose main
-  ingredients it marks unavailable at their stores.
+- uses dishes that can be cooked from what the person's stores sell.
 
 Send the week with submit_plan. If it comes back with problems, fix exactly
 those and submit the whole week again. Once it is accepted, reply with one

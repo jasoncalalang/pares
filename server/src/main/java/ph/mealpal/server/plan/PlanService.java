@@ -1,5 +1,6 @@
 package ph.mealpal.server.plan;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -17,10 +18,11 @@ import ph.mealpal.server.agent.SessionEvent.ToolResult;
 import ph.mealpal.server.agent.SessionEvent.UserMessage;
 import ph.mealpal.server.agent.SessionView;
 import ph.mealpal.server.agent.ToolReply;
+import ph.mealpal.server.bank.MealBank;
 
 /**
- * Plans with no server-side state. A plan is its agent session: the request
- * rides in the session's metadata, and every read replays the session's
+ * Plans with no server-side state. A plan is its agent session: the request and
+ * its prices ride in the session's metadata, and every read replays the session's
  * events, answers any submit_plan still waiting on the server, and reports
  * where the plan stands. The app's polling is what moves a plan along, so any
  * instance can serve any read and nothing is lost when one stops.
@@ -33,21 +35,24 @@ public final class PlanService {
     static final String SUBMIT_PLAN = "submit_plan";
 
     private final AgentGateway gateway;
-    private final PlanCheck check;
+    private final MealBank bank;
+    private final Pricing pricing;
     private final PlanBriefs briefs;
 
-    public PlanService(AgentGateway gateway, PlanCheck check, PlanBriefs briefs) {
+    public PlanService(AgentGateway gateway, MealBank bank, Pricing pricing) {
         this.gateway = gateway;
-        this.check = check;
-        this.briefs = briefs;
+        this.bank = bank;
+        this.pricing = pricing;
+        this.briefs = new PlanBriefs(bank);
     }
 
-    /** Starts the plan's session; the planner begins work straight away. */
+    /** Starts the plan's session at today's store prices; the planner begins work straight away. */
     public PlanRecord create(PlanRequest request) {
+        Map<String, BigDecimal> prices = pricing.forStores(request.storeIds());
         String id;
         try {
             id = gateway.startSession("MealPal week: " + Format.thousands(request.targetKcal()) + " kcal",
-                    PlanMeta.write(request), briefs.kickoff(request));
+                    PlanMeta.write(request, prices), new PlanBriefs(bank.pricedAt(prices)).kickoff(request));
         } catch (RuntimeException e) {
             throw new PlannerUnavailable("Could not open a planner session: " + e.getMessage(), e);
         }
@@ -57,11 +62,11 @@ public final class PlanService {
     /** Reads the plan, answering whatever the planner is waiting on. Empty for anything that is not a MealPal plan. */
     public Optional<PlanRecord> find(String id) {
         Optional<SessionView> view = gateway.view(id);
-        Optional<PlanRequest> request = view.flatMap(v -> PlanMeta.read(v.metadata()));
-        if (request.isEmpty()) {
+        Optional<PlanMeta> plan = view.flatMap(v -> PlanMeta.read(v.metadata()));
+        if (plan.isEmpty()) {
             return Optional.empty();
         }
-        History history = new History(view.get().events(), request.get());
+        History history = new History(view.get().events(), plan.get());
         boolean answered = history.answerPending(id);
         return Optional.of(history.record(id, answered));
     }
@@ -82,6 +87,7 @@ public final class PlanService {
     /** One pass over a session's events: the turns so far and where the current one stands. */
     private final class History {
         private final PlanRequest request;
+        private final PlanCheck check;
         private final Map<String, ToolCall> calls = new HashMap<>();
         private final Set<String> answered = new HashSet<>();
         private int turns;
@@ -92,8 +98,9 @@ public final class PlanService {
         private int rejectedThisTurn;
         private Stop lastStop;
 
-        History(List<SessionEvent> events, PlanRequest request) {
-            this.request = request;
+        History(List<SessionEvent> events, PlanMeta plan) {
+            this.request = plan.request();
+            this.check = new PlanCheck(bank.pricedAt(plan.prices()));
             for (SessionEvent event : events) {
                 switch (event) {
                     case UserMessage m -> startTurn(m.text());

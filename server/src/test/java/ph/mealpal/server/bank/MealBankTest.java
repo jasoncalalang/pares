@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class MealBankTest {
@@ -16,6 +17,13 @@ class MealBankTest {
     @Test
     void loadsTheShippedBank() {
         assertEquals(30, bank.meals().size());
+    }
+
+    @Test
+    void listsTheIngredientCatalogInBankOrder() {
+        List<Ingredient> catalog = bank.ingredients();
+        assertEquals(62, catalog.size());
+        assertEquals(List.of("rice", "egg", "garlic"), catalog.subList(0, 3).stream().map(Ingredient::id).toList());
     }
 
     @Test
@@ -341,5 +349,24 @@ class MealBankTest {
     void refusesAKcalThatIsNotWhatTheIngredientsAddUpToAndNamesBothNumbers() {
         String message = refusal(bankWith(CATALOG, meal(560, 13, OK)));
         assertNames(message, "egg-rice", "kcal", "560", "437");
+    }
+
+    @Test
+    void aBankPricedAtStorePricesChangesPricesAndNothingElse() {
+        MealBank priced = bank.pricedAt(Map.of("egg", new BigDecimal("12.5"), "gone-since", BigDecimal.ONE));
+
+        assertEquals(12.5, priced.ingredient("egg").orElseThrow().pricePhpPerUnit());
+        assertEquals(bank.ingredient("rice"), priced.ingredient("rice"));
+        assertEquals(bank.ingredients().stream().map(Ingredient::id).toList(),
+                priced.ingredients().stream().map(Ingredient::id).toList());
+        for (Meal meal : bank.meals()) {
+            Meal now = priced.find(meal.id()).orElseThrow();
+            assertEquals(meal.kcal(), now.kcal(), meal.id());
+            assertEquals(meal.ingredients(), now.ingredients(), meal.id());
+            double cost = meal.ingredients().stream().mapToDouble(
+                    i -> i.qty() * priced.ingredient(i.id()).orElseThrow().pricePhpPerUnit()).sum();
+            assertEquals(Math.floor(cost + 0.5 + 1e-6), now.pricePhp(), meal.id());
+        }
+        assertEquals(bank.meals(), bank.pricedAt(Map.of()).meals());
     }
 }

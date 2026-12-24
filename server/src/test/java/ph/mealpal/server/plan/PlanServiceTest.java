@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -43,7 +46,8 @@ class PlanServiceTest {
 
     private final MealBank bank = MealBank.fromClasspath("meal-bank.json");
     private final FakeAgent agent = new FakeAgent();
-    private final PlanService plans = new PlanService(agent, new PlanCheck(bank), new PlanBriefs(bank));
+    private Map<String, BigDecimal> prices = Map.of();
+    private final PlanService plans = new PlanService(agent, bank, stores -> prices);
 
     /** Reads the plan until it stops building, as the app's polling does. */
     private PlanRecord settle(String id) {
@@ -88,7 +92,7 @@ class PlanServiceTest {
     void theRequestTravelsWithTheSessionSoAnyServerCanCheckIt() {
         agent.script(Turn.submitting(Stop.END_TURN, VALID));
         String id = plans.create(REQUEST).id();
-        PlanService another = new PlanService(agent, new PlanCheck(bank), new PlanBriefs(bank));
+        PlanService another = new PlanService(agent, bank, stores -> prices);
 
         PlanRecord plan = another.find(id).orElseThrow();
         plan = another.find(id).orElseThrow();
@@ -262,5 +266,62 @@ class PlanServiceTest {
         assertTrue(plans.find(agent.foreignSession()).isEmpty(), "another app's session in the workspace");
         assertThrows(NoSuchElementException.class,
                 () -> plans.swap("nope", new SwapRequest(Weekday.MON, Slot.SNACK, null)));
+    }
+
+    @Test
+    void aPlanIsPricedWithTheStorePricesTheMealsAndTheirIngredientsAlike() {
+        agent.script(Turn.submitting(Stop.END_TURN, VALID));
+        prices = Map.of("egg", new BigDecimal("12.5"));
+        WeekPlan week = settle(plans.create(REQUEST).id()).week();
+
+        PlannedMeal tapsilog = week.days().getFirst().meals().getFirst();
+        PlannedIngredient egg = tapsilog.ingredients().stream()
+                .filter(i -> i.id().equals("egg")).findFirst().orElseThrow();
+        assertEquals(12.5 * egg.qty(), egg.pricePhp());
+        assertEquals(bank.pricedAt(prices).find("tapsilog").orElseThrow().pricePhp(), tapsilog.pricePhp());
+        assertTrue(tapsilog.pricePhp() > bank.find("tapsilog").orElseThrow().pricePhp());
+    }
+
+    @Test
+    void thePlannerIsShownThePricesItsWeekIsCheckedWith() {
+        agent.script(Turn.submitting(Stop.END_TURN, VALID));
+        prices = Map.of("egg", new BigDecimal("50"));
+        PlanRecord ready = settle(plans.create(REQUEST).id());
+        int tapsilog = ready.week().days().getFirst().meals().getFirst().pricePhp();
+        String line = agent.messages.getFirst().lines()
+                .filter(l -> l.contains("\"id\":\"tapsilog\"")).findFirst().orElseThrow();
+        assertTrue(line.endsWith("\"pricePhp\":" + tapsilog + "}"), line);
+    }
+
+    @Test
+    void theBudgetIsCheckedAgainstTheStorePrices() {
+        agent.script(Turn.submitting(Stop.END_TURN, VALID, VALID, VALID));
+        prices = Map.of("beef-tapa", new BigDecimal("2"));
+        assertEquals(PlanStatus.FAILED, settle(plans.create(REQUEST).id()).status());
+        assertTrue(agent.replies.getFirst().text().contains("the budget is ₱2,000"), agent.replies.getFirst().text());
+    }
+
+    @Test
+    void aPlanKeepsThePricesItWasMadeWithThroughNewRunsAndSwaps() {
+        agent.script(Turn.submitting(Stop.END_TURN, VALID), Turn.submitting(Stop.END_TURN, week("adobo")));
+        prices = Map.of("egg", new BigDecimal("12.5"));
+        String id = plans.create(REQUEST).id();
+        PlannedMeal before = settle(id).week().days().getFirst().meals().getFirst();
+
+        prices = Map.of("egg", new BigDecimal("99"));
+        assertEquals(before, settle(id).week().days().getFirst().meals().getFirst());
+        plans.swap(id, new SwapRequest(Weekday.MON, Slot.LUNCH, null));
+        PlannedMeal after = settle(id).week().days().getFirst().meals().getFirst();
+        assertEquals(before, after, "the swap changed Monday's lunch, not the price of its breakfast");
+    }
+
+    @Test
+    void thePricesAreThoseOfTheStoresThePersonPicked() {
+        List<List<String>> asked = new ArrayList<>();
+        new PlanService(agent, bank, stores -> {
+            asked.add(stores);
+            return Map.of();
+        }).create(REQUEST);
+        assertEquals(List.of(REQUEST.storeIds()), asked);
     }
 }

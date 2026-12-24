@@ -15,6 +15,10 @@ import java.util.Locale;
 public record Ingredient(String id, String name, Kind kind, Unit unit, double pricePhpPerUnit,
         BigDecimal kcalPer100g, BigDecimal gramsPerUnit, Usda usda, Portion portion, Edible edible) {
 
+    Ingredient pricedAt(double pricePhpPerUnit) {
+        return new Ingredient(id, name, kind, unit, pricePhpPerUnit, kcalPer100g, gramsPerUnit, usda, portion, edible);
+    }
+
     /** The USDA food an ingredient is measured from. {@code match} is "exact" or "closest" (then {@code note} says what differs). */
     public record Usda(int fdcId, String description, String match, String note) {}
 
