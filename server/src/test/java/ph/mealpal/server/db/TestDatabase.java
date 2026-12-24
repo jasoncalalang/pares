@@ -60,6 +60,9 @@ public final class TestDatabase implements AutoCloseable {
             files = listed.filter(p -> p.toString().endsWith(".sql")).sorted().toList();
         }
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            // Supabase makes these before any migration runs; a plain Postgres has none.
+            s.execute("create schema auth; create table auth.users (id uuid primary key); "
+                    + "create table auth.audit_log_entries (id uuid primary key, payload json)");
             for (Path file : files) {
                 s.execute(Files.readString(file));
             }

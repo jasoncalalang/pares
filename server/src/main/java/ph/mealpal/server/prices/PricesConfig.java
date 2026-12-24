@@ -6,8 +6,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * The price book's settings. Without a database the server plans from the meal bank's estimates;
- * without a webhook key or memory store it takes no price runs.
+ * The price book's settings; its database is DatabaseConfig's. Without a webhook key or memory store the
+ * server takes no price runs.
  */
 @ConfigMapping(prefix = "mealpal.prices")
 public interface PricesConfig {
@@ -17,9 +17,6 @@ public interface PricesConfig {
 
     /** The sites a price may come from; their subdomains count too. */
     Set<String> sourceHosts();
-
-    /** The JDBC URL of the Postgres that holds the pricebook schema, user and password included. */
-    Optional<String> databaseUrl();
 
     /** The memory store the price checker writes to, from anthropic/claude-lock.json after `ant apply`. */
     Optional<String> memoryStoreId();

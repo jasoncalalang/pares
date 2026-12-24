@@ -1,4 +1,4 @@
-package ph.mealpal.server.prices;
+package ph.mealpal.server.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,11 +14,11 @@ import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 import org.postgresql.ds.PGSimpleDataSource;
 
-class PriceDatabaseTest {
+class DatabaseTest {
 
     @Test
     void theUrlCarriesEverythingAndASlowDatabaseIsGivenUpOn() {
-        PGSimpleDataSource db = PriceDatabase.dataSource("jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com"
+        PGSimpleDataSource db = Database.dataSource("jdbc:postgresql://aws-0-ap-southeast-1.pooler.supabase.com"
                 + ":5432/postgres?user=postgres.abc&password=made-up&sslmode=require");
         assertEquals("aws-0-ap-southeast-1.pooler.supabase.com", db.getServerNames()[0]);
         assertEquals("postgres", db.getDatabaseName());
@@ -31,7 +31,7 @@ class PriceDatabaseTest {
 
     @Test
     void anAtSignInThePasswordIsNoUserInfo() {
-        assertEquals("made@up", PriceDatabase.dataSource(
+        assertEquals("made@up", Database.dataSource(
                 "jdbc:postgresql://127.0.0.1/postgres?user=postgres&password=made@up").getPassword());
     }
 
@@ -59,8 +59,8 @@ class PriceDatabaseTest {
                 // and repeats it in its own log or in every failed connection.
                 "jdbc:postgresql://postgres.abc:made-up@host:5432/postgres?sslmode=require",
                 "jdbc:postgresql://postgres.abc:made-up@host/postgres")) {
-            IllegalStateException e = assertThrows(IllegalStateException.class, () -> PriceDatabase.dataSource(url));
-            assertTrue(e.getMessage().contains("mealpal.prices.database-url"), e.getMessage());
+            IllegalStateException e = assertThrows(IllegalStateException.class, () -> Database.dataSource(url));
+            assertTrue(e.getMessage().contains("mealpal.database.url"), e.getMessage());
             for (Throwable t = e; t != null; t = t.getCause()) {
                 assertFalse(String.valueOf(t.getMessage()).contains("made-up"), t.toString());
             }

@@ -7,17 +7,24 @@ import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
+import ph.mealpal.server.accounts.AccessTokens;
+import ph.mealpal.server.accounts.Accounts;
+import ph.mealpal.server.accounts.AccountsConfig;
+import ph.mealpal.server.accounts.AccountsUnavailable;
+import ph.mealpal.server.accounts.JdbcAccounts;
+import ph.mealpal.server.accounts.SignIns;
 import ph.mealpal.server.agent.AgentGateway;
 import ph.mealpal.server.agent.AnthropicEvents;
 import ph.mealpal.server.agent.ManagedPriceRuns;
 import ph.mealpal.server.bank.MealBank;
+import ph.mealpal.server.db.Database;
+import ph.mealpal.server.db.DatabaseConfig;
 import ph.mealpal.server.plan.PlanService;
 import ph.mealpal.server.prices.JdbcPriceBook;
 import ph.mealpal.server.prices.LocalPriceRuns;
 import ph.mealpal.server.prices.NoPriceBook;
 import ph.mealpal.server.prices.PriceBook;
 import ph.mealpal.server.prices.PriceCollector;
-import ph.mealpal.server.prices.PriceDatabase;
 import ph.mealpal.server.prices.PriceIntake;
 import ph.mealpal.server.prices.PriceQuotes;
 import ph.mealpal.server.prices.PriceRuns;
@@ -73,9 +80,9 @@ public class Beans {
     @Produces
     @Singleton
     @Startup
-    PriceBook priceBook(PricesConfig config) {
-        return config.databaseUrl()
-                .<PriceBook>map(url -> new JdbcPriceBook(PriceDatabase.dataSource(url)))
+    PriceBook priceBook(DatabaseConfig config) {
+        return config.url()
+                .<PriceBook>map(url -> new JdbcPriceBook(Database.dataSource(url)))
                 .orElseGet(NoPriceBook::new);
     }
 
@@ -83,5 +90,29 @@ public class Beans {
     @Singleton
     PriceCollector priceCollector(PriceRuns runs, MealBank bank, PricesConfig config, PriceBook book) {
         return new PriceCollector(runs, new PriceIntake(bank, config.stores(), config.sourceHosts()), book);
+    }
+
+    /** Made at startup, so accounts that are only half set up stop a new revision from taking traffic. */
+    @Produces
+    @Singleton
+    @Startup
+    SignIns signIns(AccountsConfig config, DatabaseConfig database) {
+        if (config.issuer().isEmpty()) {
+            return token -> {
+                throw new AccountsUnavailable("mealpal.accounts.issuer is not set, so nobody can sign in.", null);
+            };
+        }
+        if (database.url().isEmpty()) {
+            throw new IllegalStateException(
+                    "mealpal.accounts.issuer is set but mealpal.database.url is not: saved weeks need the database.");
+        }
+        return new AccessTokens(config.issuer().get());
+    }
+
+    /** Asked for only once a sign-in has been read, and {@link #signIns} reads none without a database. */
+    @Produces
+    @Singleton
+    Accounts accounts(DatabaseConfig config) {
+        return new JdbcAccounts(Database.dataSource(config.url().orElseThrow()));
     }
 }

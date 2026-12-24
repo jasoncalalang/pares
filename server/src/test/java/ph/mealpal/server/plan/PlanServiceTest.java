@@ -324,4 +324,30 @@ class PlanServiceTest {
         }).create(REQUEST);
         assertEquals(List.of(REQUEST.storeIds()), asked);
     }
+
+    @Test
+    void aFinishedPlanGivesItsRequestAndWeekForKeeping() {
+        agent.script(Turn.submitting(Stop.END_TURN, VALID), Turn.submitting(Stop.END_TURN, week("adobo")));
+        String id = plans.create(REQUEST).id();
+        assertThrows(IllegalStateException.class, () -> plans.finished(id));
+        PlanRecord ready = settle(id);
+        assertEquals(new FinishedPlan(REQUEST, ready.week()), plans.finished(id));
+
+        // While a swap builds, the plan's week is the one being changed.
+        plans.swap(id, new SwapRequest(Weekday.TUE, Slot.LUNCH, null));
+        assertThrows(IllegalStateException.class, () -> plans.finished(id));
+        PlanRecord swapped = settle(id);
+        assertEquals(swapped.week(), plans.finished(id).week());
+    }
+
+    @Test
+    void aPlanWithoutAWeekOrNoPlanAtAllHasNothingToKeep() {
+        agent.script(Turn.submitting(Stop.REFUSAL));
+        String id = plans.create(REQUEST).id();
+        settle(id);
+        assertEquals("There is no week to save.",
+                assertThrows(IllegalStateException.class, () -> plans.finished(id)).getMessage());
+        assertThrows(NoSuchElementException.class, () -> plans.finished("nope"));
+        assertThrows(NoSuchElementException.class, () -> plans.finished(agent.foreignSession()));
+    }
 }

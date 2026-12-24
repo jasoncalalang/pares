@@ -15,7 +15,7 @@ public final class NoPriceBook implements PriceBook {
 
     @Override
     public boolean record(String sessionId, LocalDate runOn, List<Observation> observations) {
-        throw new IllegalStateException("mealpal.prices.database-url is not set, so run " + sessionId
+        throw new IllegalStateException("mealpal.database.url is not set, so run " + sessionId
                 + " cannot be recorded");
     }
 }

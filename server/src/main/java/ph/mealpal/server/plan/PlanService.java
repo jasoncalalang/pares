@@ -61,6 +61,12 @@ public final class PlanService {
 
     /** Reads the plan, answering whatever the planner is waiting on. Empty for anything that is not a MealPal plan. */
     public Optional<PlanRecord> find(String id) {
+        return read(id).map(Reading::plan);
+    }
+
+    private record Reading(PlanRequest request, PlanRecord plan) {}
+
+    private Optional<Reading> read(String id) {
         Optional<SessionView> view = gateway.view(id);
         Optional<PlanMeta> plan = view.flatMap(v -> PlanMeta.read(v.metadata()));
         if (plan.isEmpty()) {
@@ -68,7 +74,22 @@ public final class PlanService {
         }
         History history = new History(view.get().events(), plan.get());
         boolean answered = history.answerPending(id);
-        return Optional.of(history.record(id, answered));
+        return Optional.of(new Reading(plan.get().request(), history.record(id, answered)));
+    }
+
+    /**
+     * The plan's week for keeping. Not while it builds: during a swap the plan still shows the week that is
+     * being changed, and keeping that one would look as if the swap was kept.
+     */
+    public FinishedPlan finished(String id) {
+        Reading read = read(id).orElseThrow(() -> new NoSuchElementException("No plan " + id));
+        if (read.plan().status() == PlanStatus.BUILDING) {
+            throw new IllegalStateException("The week is still building.");
+        }
+        if (read.plan().week() == null) {
+            throw new IllegalStateException("There is no week to save.");
+        }
+        return new FinishedPlan(read.request(), read.plan().week());
     }
 
     /** Sends the swap into the plan's session; the plan builds again until the new week is accepted. */
