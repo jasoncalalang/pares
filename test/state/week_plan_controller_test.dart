@@ -6,6 +6,8 @@ import 'package:mealpal_ph/data/sample_week.dart';
 import 'package:mealpal_ph/mealpal_ph.dart';
 import 'package:mealpal_ph/state/week_plan_controller.dart';
 
+import 'fakes.dart';
+
 PlanBrief brief({int budget = 2500}) => PlanBrief(
   targetKcal: 2000,
   budgetPhp: budget,
@@ -225,7 +227,13 @@ void main() {
     expect(copies[PlannerErrorKind.network], contains('connection'));
     expect(copies[PlannerErrorKind.rejected], isNot(contains('budgetPhp')));
     expect(copies[PlannerErrorKind.unauthorized], contains('app'));
-    expect(copies.values.toSet(), hasLength(PlannerErrorKind.values.length));
+    // Planning sends no sign-in, so a server that asks for one is one this
+    // app cannot use: the same words as a refused app key.
+    expect(
+      copies.remove(PlannerErrorKind.signedOut),
+      copies[PlannerErrorKind.unauthorized],
+    );
+    expect(copies.values.toSet(), hasLength(copies.length));
     for (final c in copies.values) {
       expect(c, isNot(contains('\u2014')));
       expect(c, isNot(contains('Exception')));
@@ -248,7 +256,6 @@ void main() {
       c.dispose();
     });
   });
-
 
   test('a rejected brief shows plain words, no field names, and no retry', () {
     fakeAsync((async) {
@@ -574,7 +581,6 @@ void main() {
       });
     });
 
-
     test('a 404 on a swap fails the plan so Try again appears', () {
       fakeAsync((async) {
         planner.startReplies.add(ready());
@@ -725,6 +731,271 @@ void main() {
       expect(pings, 1);
       async.flushMicrotasks();
       expect(pings, 2);
+      c.dispose();
+    });
+  });
+
+  group('a week opened from the saved ones', () {
+    List<DayPlan> other() {
+      final week = sampleWeek();
+      final day = week.first;
+      final lunch = day.meals[1];
+      return [
+        DayPlan(
+          weekday: day.weekday,
+          meals: [
+            day.meals.first,
+            PlannedMeal(
+              id: 'another-dish',
+              slot: lunch.slot,
+              name: 'Another dish',
+              kcal: lunch.kcal,
+              pricePhp: lunch.pricePhp,
+            ),
+            ...day.meals.skip(2),
+          ],
+        ),
+        ...week.skip(1),
+      ];
+    }
+
+    const closed =
+        'This week can no longer be changed. Its meals and grocery list are '
+        'still here.';
+
+    test('shows at once, and can be swapped once the planner has it', () {
+      fakeAsync((async) {
+        final changed = <String>[];
+        planner.fetchReplies.add(ready());
+        final c = WeekPlanController(planner, onWeekChanged: changed.add)
+          ..open(savedWeek('p1'));
+        expect(c.status, PlanStatus.ready);
+        expect(c.week, hasLength(7));
+        expect(c.brief, savedBrief);
+        expect(c.planId, 'p1');
+        expect(c.canSwap, isFalse);
+        c.swap(Weekday.mon, MealSlot.lunch);
+        expect(planner.swaps, isEmpty);
+        async.flushMicrotasks();
+        expect(c.canSwap, isTrue);
+        expect(c.notice, isNull);
+        expect(changed, isEmpty);
+
+        planner.swapReplies.add(ready(week: other()));
+        c.swap(Weekday.mon, MealSlot.lunch);
+        async.flushMicrotasks();
+        expect(c.week!.first.meals[1].id, 'another-dish');
+        expect(changed, ['p1']);
+        c.dispose();
+      });
+    });
+
+    test('takes a swap that finished after it was saved', () {
+      fakeAsync((async) {
+        final changed = <String>[];
+        planner.fetchReplies.addAll([
+          building(week: sampleWeek()),
+          ready(week: other()),
+        ]);
+        final c = WeekPlanController(planner, onWeekChanged: changed.add)
+          ..open(savedWeek('p1'));
+        async.flushMicrotasks();
+        expect(c.canSwap, isFalse);
+        expect(c.notice, 'The planner is still finishing a swap in this week.');
+        async.elapse(two);
+        expect(c.week!.first.meals[1].id, 'another-dish');
+        expect(c.notice, isNull);
+        expect(c.canSwap, isTrue);
+        expect(changed, ['p1']);
+        c.dispose();
+      });
+    });
+
+    test('takes an earlier swap that was not saved, also when the last one '
+        'changed nothing', () {
+      fakeAsync((async) {
+        final changed = <String>[];
+        planner.fetchReplies.add(
+          ready(week: other(), message: 'No other lunch fits.'),
+        );
+        final c = WeekPlanController(planner, onWeekChanged: changed.add)
+          ..open(savedWeek('p1'));
+        async.flushMicrotasks();
+        expect(c.week!.first.meals[1].id, 'another-dish');
+        // About a swap from before the week was opened.
+        expect(c.notice, isNull);
+        expect(c.canSwap, isTrue);
+        expect(changed, ['p1']);
+        c.dispose();
+      });
+    });
+
+    test('a plan the planner lost leaves the week readable', () {
+      fakeAsync((async) {
+        for (final reply in [
+          err(PlannerErrorKind.notFound),
+          const PlanSnapshot(id: 'p1', status: PlanStatus.failed),
+        ]) {
+          planner.fetchReplies.add(reply);
+          final c = WeekPlanController(planner)..open(savedWeek('p1'));
+          async.flushMicrotasks();
+          expect(c.status, PlanStatus.ready);
+          expect(c.week, hasLength(7));
+          expect(c.canSwap, isFalse);
+          expect(c.notice, closed);
+          c.dispose();
+        }
+      });
+    });
+
+    test('no connection does not take swaps away', () {
+      fakeAsync((async) {
+        planner.fetchReplies.add(network());
+        final c = WeekPlanController(planner)..open(savedWeek('p1'));
+        async.flushMicrotasks();
+        expect(c.canSwap, isTrue);
+        expect(c.notice, isNull);
+        c.dispose();
+      });
+    });
+
+    test('a swap on a plan that is gone never loses the week', () {
+      fakeAsync((async) {
+        planner.fetchReplies.add(ready());
+        final c = WeekPlanController(planner)..open(savedWeek('p1'));
+        async.flushMicrotasks();
+        planner.swapReplies.add(err(PlannerErrorKind.notFound));
+        c.swap(Weekday.mon, MealSlot.lunch);
+        async.flushMicrotasks();
+        expect(c.status, PlanStatus.ready);
+        expect(c.week, hasLength(7));
+        expect(c.swapping, isNull);
+        expect(c.canSwap, isFalse);
+        expect(c.notice, closed);
+        c.dispose();
+      });
+    });
+
+    test('opened again while its swap runs, it keeps the swap, and the week '
+        'whatever comes of it', () {
+      fakeAsync((async) {
+        for (final (reply, dish, notice) in [
+          (ready(week: other()), 'another-dish', null),
+          (err(PlannerErrorKind.notFound), 'tinola', closed),
+        ]) {
+          final changed = <String>[];
+          final answer = Completer<Object>();
+          planner.startReplies.add(ready());
+          planner.swapReplies.add(answer.future);
+          final c = WeekPlanController(planner, onWeekChanged: changed.add)
+            ..build(brief());
+          async.flushMicrotasks();
+          c
+            ..swap(Weekday.mon, MealSlot.lunch)
+            ..open(savedWeek('p1'));
+          expect(c.swapping, (Weekday.mon, MealSlot.lunch));
+          expect(planner.fetches, isEmpty);
+          answer.complete(reply);
+          async.flushMicrotasks();
+          expect(c.swapping, isNull);
+          expect(c.status, PlanStatus.ready);
+          expect(c.week!.first.meals[1].id, dish);
+          expect(c.notice, notice);
+          expect(changed, dish == 'another-dish' ? ['p1'] : isEmpty);
+          c.dispose();
+        }
+      });
+    });
+  });
+
+  test('opened again while a swap runs, an earlier swap that was not saved is '
+      'announced once that swap ends, however it ends', () {
+    fakeAsync((async) {
+      final before = sampleWeek();
+      final swapped = [
+        DayPlan(
+          weekday: before.first.weekday,
+          meals: before.first.meals.reversed.toList(),
+        ),
+        ...before.skip(1),
+      ];
+      for (final reply in [
+        ready(week: swapped, message: 'No other lunch fits.'),
+        err(PlannerErrorKind.unavailable),
+        err(PlannerErrorKind.busy),
+        err(PlannerErrorKind.notFound),
+      ]) {
+        final changed = <String>[];
+        final answer = Completer<Object>();
+        planner.fetchReplies.add(ready());
+        planner.swapReplies
+          ..add(ready(week: swapped))
+          ..add(answer.future);
+        final c = WeekPlanController(planner, onWeekChanged: changed.add)
+          ..open(savedWeek('p1'));
+        async.flushMicrotasks();
+        c.swap(Weekday.mon, MealSlot.breakfast);
+        async.flushMicrotasks();
+        expect(changed, ['p1']);
+        // That save failed, so the saved copy is still the one from before.
+        c
+          ..swap(Weekday.mon, MealSlot.lunch)
+          ..open(savedWeek('p1'));
+        expect(changed, ['p1']);
+        answer.complete(reply);
+        async.flushMicrotasks();
+        expect(changed, ['p1', 'p1'], reason: '$reply');
+        expect(c.week!.first.meals.first.id, swapped.first.meals.first.id);
+        c.dispose();
+      }
+    });
+  });
+
+  test('told that its plan is gone it keeps the week, and the same choices '
+      'start a new plan', () {
+    fakeAsync((async) {
+      planner.startReplies
+        ..add(ready())
+        ..add(ready(id: 'p2'));
+      final c = WeekPlanController(planner)..build(brief());
+      async.flushMicrotasks();
+      c.planGone('another');
+      expect(c.canSwap, isTrue);
+      c.planGone('p1');
+      expect(c.canSwap, isFalse);
+      expect(c.isGone, isTrue);
+      expect(c.week, hasLength(7));
+      expect(
+        c.notice,
+        'This week can no longer be changed. Its meals and grocery list are '
+        'still here. To save it, go back and build it again.',
+      );
+      c.build(brief());
+      async.flushMicrotasks();
+      expect(c.planId, 'p2');
+      expect(c.isGone, isFalse);
+      expect(c.canSwap, isTrue);
+      c.dispose();
+    });
+  });
+
+  test('a swap in a new plan is announced, its first build is not', () {
+    fakeAsync((async) {
+      final changed = <String>[];
+      planner.startReplies.add(ready());
+      final c = WeekPlanController(planner, onWeekChanged: changed.add);
+      expect(c.canSwap, isFalse);
+      c.build(brief());
+      async.flushMicrotasks();
+      expect(c.planId, 'p1');
+      expect(c.canSwap, isTrue);
+      expect(changed, isEmpty);
+      planner.swapReplies.add(ready());
+      c.swap(Weekday.mon, MealSlot.lunch);
+      expect(c.canSwap, isFalse);
+      async.flushMicrotasks();
+      // The same dishes came back: nothing to save again.
+      expect(changed, isEmpty);
       c.dispose();
     });
   });

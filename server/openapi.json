@@ -6,6 +6,11 @@
         "type" : "string",
         "enum" : [ "lose", "maintain", "gain" ]
       },
+      "Instant" : {
+        "type" : "string",
+        "format" : "date-time",
+        "examples" : [ "2022-03-10T16:15:50Z" ]
+      },
       "Kind" : {
         "type" : "string",
         "enum" : [ "meat", "poultry", "fish", "produce", "fruit", "aromatics", "grain", "egg", "legume", "oil", "condiment", "spice", "pantry" ]
@@ -38,8 +43,8 @@
         }
       },
       "PlanRequest" : {
-        "required" : [ "targetKcal", "budgetPhp", "goal", "storeIds" ],
         "type" : "object",
+        "required" : [ "targetKcal", "budgetPhp", "goal", "storeIds" ],
         "properties" : {
           "targetKcal" : {
             "type" : "integer",
@@ -161,6 +166,51 @@
           }
         }
       },
+      "SavedWeek" : {
+        "required" : [ "planId", "savedAt", "request", "week" ],
+        "type" : "object",
+        "properties" : {
+          "planId" : {
+            "type" : "string"
+          },
+          "savedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "request" : {
+            "$ref" : "#/components/schemas/PlanRequest"
+          },
+          "week" : {
+            "$ref" : "#/components/schemas/WeekPlan"
+          }
+        }
+      },
+      "SavedWeekSummary" : {
+        "required" : [ "planId", "savedAt", "request" ],
+        "type" : "object",
+        "properties" : {
+          "planId" : {
+            "type" : "string"
+          },
+          "savedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "request" : {
+            "$ref" : "#/components/schemas/PlanRequest"
+          }
+        }
+      },
+      "SavedWeeks" : {
+        "required" : [ "weeks" ],
+        "type" : "object",
+        "properties" : {
+          "weeks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SavedWeekSummary"
+            }
+          }
+        }
+      },
       "Slot" : {
         "type" : "string",
         "enum" : [ "breakfast", "lunch", "dinner", "snack" ]
@@ -211,13 +261,65 @@
         "description" : "The app's key. Unchecked when the server has none set.",
         "name" : "X-MealPal-Key",
         "in" : "header"
+      },
+      "signIn" : {
+        "type" : "http",
+        "description" : "The access token Supabase Auth gave the person who signed in.",
+        "scheme" : "bearer",
+        "bearerFormat" : "JWT"
       }
     }
   },
   "tags" : [ {
+    "name" : "Account"
+  }, {
     "name" : "Plans"
   } ],
   "paths" : {
+    "/v1/account" : {
+      "delete" : {
+        "summary" : "Delete the account",
+        "description" : "Deletes the person's sign-in and every week they saved, at once and for good.",
+        "tags" : [ "Account" ],
+        "responses" : {
+          "401" : {
+            "description" : "With WWW-Authenticate, the sign-in is missing, has expired or belongs to a deleted account. Without it, the app key is missing or wrong.",
+            "headers" : {
+              "WWW-Authenticate" : {
+                "description" : "Bearer, when signing in again helps.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Accounts are off or cannot be reached right now.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "The account is gone."
+          }
+        },
+        "security" : [ {
+          "appKey" : [ ],
+          "signIn" : [ ]
+        } ]
+      }
+    },
     "/v1/plans" : {
       "post" : {
         "summary" : "Start a plan",
@@ -406,6 +508,251 @@
         },
         "security" : [ {
           "appKey" : [ ]
+        } ]
+      }
+    },
+    "/v1/saved-weeks" : {
+      "get" : {
+        "summary" : "List the saved weeks",
+        "description" : "The last saved first, without their meals.",
+        "tags" : [ "Account" ],
+        "responses" : {
+          "401" : {
+            "description" : "With WWW-Authenticate, the sign-in is missing, has expired or belongs to a deleted account. Without it, the app key is missing or wrong.",
+            "headers" : {
+              "WWW-Authenticate" : {
+                "description" : "Bearer, when signing in again helps.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Accounts are off or cannot be reached right now.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "The person's saved weeks.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedWeeks"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "appKey" : [ ],
+          "signIn" : [ ]
+        } ]
+      }
+    },
+    "/v1/saved-weeks/{planId}" : {
+      "put" : {
+        "summary" : "Save a plan's week",
+        "description" : "Keeps the plan's week as it stands now. The server reads it from the plan, so there is no body. Saving a plan again replaces its meals and keeps its first date.",
+        "tags" : [ "Account" ],
+        "parameters" : [ {
+          "name" : "planId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "401" : {
+            "description" : "With WWW-Authenticate, the sign-in is missing, has expired or belongs to a deleted account. Without it, the app key is missing or wrong.",
+            "headers" : {
+              "WWW-Authenticate" : {
+                "description" : "Bearer, when signing in again helps.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Accounts are off or cannot be reached right now.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "The week as it is now saved.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedWeek"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No such plan.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "409" : {
+            "description" : "The plan has no finished week: it is building, or it failed.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "appKey" : [ ],
+          "signIn" : [ ]
+        } ]
+      },
+      "delete" : {
+        "summary" : "Remove a saved week",
+        "tags" : [ "Account" ],
+        "parameters" : [ {
+          "name" : "planId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "401" : {
+            "description" : "With WWW-Authenticate, the sign-in is missing, has expired or belongs to a deleted account. Without it, the app key is missing or wrong.",
+            "headers" : {
+              "WWW-Authenticate" : {
+                "description" : "Bearer, when signing in again helps.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Accounts are off or cannot be reached right now.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "204" : {
+            "description" : "The week is not saved any more, or never was."
+          }
+        },
+        "security" : [ {
+          "appKey" : [ ],
+          "signIn" : [ ]
+        } ]
+      },
+      "get" : {
+        "summary" : "Read a saved week",
+        "tags" : [ "Account" ],
+        "parameters" : [ {
+          "name" : "planId",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "401" : {
+            "description" : "With WWW-Authenticate, the sign-in is missing, has expired or belongs to a deleted account. Without it, the app key is missing or wrong.",
+            "headers" : {
+              "WWW-Authenticate" : {
+                "description" : "Bearer, when signing in again helps.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "Accounts are off or cannot be reached right now.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "200" : {
+            "description" : "The week as it was saved.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SavedWeek"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "The person has not saved this plan.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Message"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "appKey" : [ ],
+          "signIn" : [ ]
         } ]
       }
     }

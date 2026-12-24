@@ -73,8 +73,10 @@ class MpCta extends StatelessWidget {
   }
 }
 
-/// The quiet full-width button: white, 1px outline, ink label. Used where
-/// the primary annatto CTA would shout (closing a sheet).
+/// The quiet full-width button: white, 1px outline, ink label that wraps
+/// (and the button grows) at large text sizes. Used where the primary annatto
+/// CTA would shout (closing a sheet) or is taken. A null [onPressed] renders
+/// it disabled.
 class MpSecondaryButton extends StatelessWidget {
   const MpSecondaryButton({
     super.key,
@@ -84,25 +86,38 @@ class MpSecondaryButton extends StatelessWidget {
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
     final c = context.mp;
+    final enabled = onPressed != null;
     return MpPress(
       onTap: onPressed,
       autofocus: autofocus,
       focusRadius: MpRadius.input,
       child: Container(
-        height: MpSize.sheetButton,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: c.surface,
-          borderRadius: BorderRadius.circular(MpRadius.input),
-          border: Border.all(color: c.outline),
+        constraints: const BoxConstraints(minHeight: MpSize.sheetButton),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MpSpacing.lg,
+          vertical: MpSpacing.md,
         ),
-        child: Text(label, style: MpTypography.bodyBold().copyWith(color: c.ink)),
+        decoration: BoxDecoration(
+          color: enabled ? c.surface : c.hairline,
+          borderRadius: BorderRadius.circular(MpRadius.input),
+          border: Border.all(color: enabled ? c.outline : c.hairline),
+        ),
+        child: Center(
+          heightFactor: 1,
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: MpTypography.bodyBold().copyWith(
+              color: enabled ? c.ink : c.muted,
+            ),
+          ),
+        ),
       ),
     );
   }

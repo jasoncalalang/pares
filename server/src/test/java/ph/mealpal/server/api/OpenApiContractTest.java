@@ -49,7 +49,7 @@ class OpenApiContractTest {
     }
 
     @Test
-    void theContractListsTheThreeCallsUnderV1WithTheirAnswers() throws IOException {
+    void theContractListsEveryCallUnderV1WithItsAnswers() throws IOException {
         JsonNode paths = served().path("paths");
         Map<String, Set<String>> answers = new TreeMap<>();
         paths.properties().forEach(path -> path.getValue().properties().forEach(op -> {
@@ -61,7 +61,12 @@ class OpenApiContractTest {
         assertEquals(Map.of(
                 "POST /v1/plans", Set.of("202", "400", "401", "503"),
                 "GET /v1/plans/{id}", Set.of("200", "401", "404"),
-                "POST /v1/plans/{id}/swaps", Set.of("202", "400", "401", "404", "409")), answers);
+                "POST /v1/plans/{id}/swaps", Set.of("202", "400", "401", "404", "409"),
+                "GET /v1/saved-weeks", Set.of("200", "401", "503"),
+                "GET /v1/saved-weeks/{planId}", Set.of("200", "401", "404", "503"),
+                "PUT /v1/saved-weeks/{planId}", Set.of("200", "401", "404", "409", "503"),
+                "DELETE /v1/saved-weeks/{planId}", Set.of("204", "401", "503"),
+                "DELETE /v1/account", Set.of("204", "401", "503")), answers);
     }
 
     @Test
@@ -82,12 +87,40 @@ class OpenApiContractTest {
     }
 
     @Test
+    void theAccountCallsNeedTheAppKeyAndTheSignInTogether() throws IOException {
+        JsonNode doc = served();
+        JsonNode scheme = doc.path("components").path("securitySchemes").path("signIn");
+        assertEquals("http", scheme.path("type").asText());
+        assertEquals("bearer", scheme.path("scheme").asText());
+
+        doc.path("paths").properties().forEach(path -> path.getValue().properties().forEach(op -> {
+            String call = op.getKey() + " " + path.getKey();
+            boolean plan = path.getKey().startsWith("/v1/plans");
+            // Two entries in the list would mean that either one is enough.
+            JsonNode security = op.getValue().path("security");
+            Set<String> together = new TreeSet<>();
+            security.path(0).fieldNames().forEachRemaining(together::add);
+            assertEquals(1, security.size(), call);
+            assertEquals(plan ? Set.of("appKey") : Set.of("appKey", "signIn"), together, call);
+            // The header is how an app tells a stale sign-in from a wrong app key.
+            assertEquals(!plan, op.getValue().path("responses").path("401").path("headers")
+                    .has("WWW-Authenticate"), call);
+        }));
+    }
+
+    @Test
     void theAnswersCarryTheirShapes() throws IOException {
         JsonNode doc = served();
         JsonNode plans = doc.path("paths").path("/v1/plans").path("post").path("responses");
         assertEquals("#/components/schemas/PlanRecord", ref(plans.path("202")));
         assertEquals("#/components/schemas/Problems", ref(plans.path("400")));
         assertEquals("#/components/schemas/Message", ref(plans.path("503")));
+
+        JsonNode weeks = doc.path("paths").path("/v1/saved-weeks").path("get").path("responses");
+        assertEquals("#/components/schemas/SavedWeeks", ref(weeks.path("200")));
+        JsonNode week = doc.path("paths").path("/v1/saved-weeks/{planId}");
+        assertEquals("#/components/schemas/SavedWeek", ref(week.path("get").path("responses").path("200")));
+        assertEquals("#/components/schemas/SavedWeek", ref(week.path("put").path("responses").path("200")));
 
         JsonNode schemas = doc.path("components").path("schemas");
         assertEquals(Set.of("building", "ready", "failed"), enumOf(schemas.path("PlanStatus")));
@@ -108,17 +141,21 @@ class OpenApiContractTest {
             }
         });
 
-        assertEquals(Map.of(
-                "PlanRequest", Set.of("targetKcal", "budgetPhp", "goal", "storeIds"),
-                "SwapRequest", Set.of("weekday", "slot"),
+        assertEquals(Map.ofEntries(
+                Map.entry("PlanRequest", Set.of("targetKcal", "budgetPhp", "goal", "storeIds")),
+                Map.entry("SwapRequest", Set.of("weekday", "slot")),
                 // week is null until the first week is accepted; message only when there is one.
-                "PlanRecord", Set.of("id", "status"),
-                "WeekPlan", Set.of("days", "pricePhp"),
-                "PlannedDay", Set.of("weekday", "meals", "kcal", "pricePhp"),
-                "PlannedMeal", Set.of("slot", "id", "name", "kcal", "pricePhp", "image", "servings", "ingredients"),
-                "PlannedIngredient", Set.of("id", "name", "kind", "unit", "qty", "pricePhp"),
-                "Problems", Set.of("problems"),
-                "Message", Set.of("message")), required);
+                Map.entry("PlanRecord", Set.of("id", "status")),
+                Map.entry("WeekPlan", Set.of("days", "pricePhp")),
+                Map.entry("PlannedDay", Set.of("weekday", "meals", "kcal", "pricePhp")),
+                Map.entry("PlannedMeal",
+                        Set.of("slot", "id", "name", "kcal", "pricePhp", "image", "servings", "ingredients")),
+                Map.entry("PlannedIngredient", Set.of("id", "name", "kind", "unit", "qty", "pricePhp")),
+                Map.entry("SavedWeeks", Set.of("weeks")),
+                Map.entry("SavedWeekSummary", Set.of("planId", "savedAt", "request")),
+                Map.entry("SavedWeek", Set.of("planId", "savedAt", "request", "week")),
+                Map.entry("Problems", Set.of("problems")),
+                Map.entry("Message", Set.of("message"))), required);
     }
 
     @Test
@@ -127,6 +164,13 @@ class OpenApiContractTest {
         assertEquals("Start a plan", paths.path("/v1/plans").path("post").path("summary").asText());
         assertEquals("Read a plan", paths.path("/v1/plans/{id}").path("get").path("summary").asText());
         assertEquals("Swap a meal", paths.path("/v1/plans/{id}/swaps").path("post").path("summary").asText());
+        assertEquals("List the saved weeks", paths.path("/v1/saved-weeks").path("get").path("summary").asText());
+        JsonNode week = paths.path("/v1/saved-weeks/{planId}");
+        assertEquals("Read a saved week", week.path("get").path("summary").asText());
+        assertEquals("Save a plan's week", week.path("put").path("summary").asText());
+        assertEquals("Remove a saved week", week.path("delete").path("summary").asText());
+        assertEquals("Delete the account", paths.path("/v1/account").path("delete").path("summary").asText());
+        assertEquals("[\"Account\"]", paths.path("/v1/account").path("delete").path("tags").toString());
         assertEquals("[\"Plans\"]", paths.path("/v1/plans").path("post").path("tags").toString());
     }
 

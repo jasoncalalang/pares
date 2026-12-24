@@ -1,5 +1,7 @@
+import '../nutrition/calorie_target.dart';
 import 'plan_models.dart';
 import 'planner.dart';
+import 'saved_weeks.dart';
 
 PlannerException _bad(String what) => PlannerException(
   PlannerErrorKind.badResponse,
@@ -17,6 +19,31 @@ PlanSnapshot planSnapshotFromJson(Object? json) {
     status: status,
     week: weekJson == null ? null : _week(weekJson),
     message: _optionalString(record['message'], 'message'),
+  );
+}
+
+/// Reads the server's SavedWeeks.
+List<SavedWeekSummary> savedWeeksFromJson(Object? json) {
+  final weeks = _map(json, 'list')['weeks'];
+  if (weeks is! List) throw _bad('the list has no weeks');
+  return [
+    for (final w in weeks.map((w) => _map(w, 'saved week')))
+      SavedWeekSummary(
+        planId: _string(w['planId'], 'planId'),
+        savedAt: _instant(w['savedAt'], 'savedAt'),
+        brief: _brief(w['request']),
+      ),
+  ];
+}
+
+/// Reads the server's SavedWeek.
+SavedWeek savedWeekFromJson(Object? json) {
+  final w = _map(json, 'saved week');
+  return SavedWeek(
+    planId: _string(w['planId'], 'planId'),
+    savedAt: _instant(w['savedAt'], 'savedAt'),
+    brief: _brief(w['request']),
+    week: _week(w['week']),
   );
 }
 
@@ -39,7 +66,25 @@ List<String> errorProblemsFromJson(Object? json) {
   return const [];
 }
 
-List<DayPlan> _week(Object json) {
+PlanBrief _brief(Object? json) {
+  final r = _map(json, 'request');
+  final stores = r['storeIds'];
+  if (stores is! List) throw _bad('request has no stores');
+  return PlanBrief(
+    targetKcal: _int(r['targetKcal'], 'targetKcal'),
+    budgetPhp: _int(r['budgetPhp'], 'budgetPhp'),
+    goal: _byName(Goal.values, r['goal'], 'goal'),
+    storeIds: [for (final s in stores) _string(s, 'store id')],
+  );
+}
+
+DateTime _instant(Object? v, String what) {
+  final at = v is String ? DateTime.tryParse(v) : null;
+  if (at == null) throw _bad('$what is not a time');
+  return at.toUtc();
+}
+
+List<DayPlan> _week(Object? json) {
   final days = _map(json, 'week')['days'];
   if (days is! List) throw _bad('week has no days');
   return [for (final d in days) _day(d)];

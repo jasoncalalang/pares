@@ -5,27 +5,41 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../design_system/design_system.dart';
 import '../mealpal_ph.dart';
+import '../state/account_controller.dart';
 import '../widgets/widgets.dart';
 
 /// The first screen: the job in one line over a collage of the example day's
-/// plates, one primary action that needs no account, and the sign-in row for
-/// people coming back.
+/// plates, one primary action that needs no account, and the way into an
+/// account for people coming back.
 class WelcomeScreen extends StatelessWidget {
-  const WelcomeScreen({super.key, required this.exampleDay, required this.onStart});
+  const WelcomeScreen({
+    super.key,
+    required this.exampleDay,
+    required this.onStart,
+    this.account,
+    this.onSignIn,
+    this.onYourWeeks,
+  });
 
   /// The day whose plates fill the collage and whose numbers the stickers
   /// quote. Only meals with a photo are shown, at most four.
   final DayPlan exampleDay;
   final VoidCallback onStart;
 
+  /// Who is signed in; null in a build without accounts, which shows the
+  /// "coming soon" row instead.
+  final AccountController? account;
+  final VoidCallback? onSignIn;
+  final VoidCallback? onYourWeeks;
+
   @override
   Widget build(BuildContext context) {
     final c = context.mp;
+    final account = this.account;
     final plates = [
       for (final m in exampleDay.meals)
         if (m.image != null) m,
     ].take(4).toList();
-    void signIn() => showSignInSheet(context);
     return MpPage(
       content: [
         const Align(alignment: Alignment.centerLeft, child: MpWordmark()),
@@ -34,7 +48,7 @@ class WelcomeScreen extends StatelessWidget {
         const SizedBox(height: 20),
         Semantics(
           header: true,
-          child: Text(
+          child: MpWholeWords(
             'Filipino meals that fit your calorie goal and your weekly budget.',
             style: MpTypography.display().copyWith(color: c.ink),
           ),
@@ -50,80 +64,130 @@ class WelcomeScreen extends StatelessWidget {
         children: [
           MpCta(label: 'Find my calorie target', onPressed: onStart),
           const SizedBox(height: MpSpacing.lg),
-          const _OrDivider(),
-          const SizedBox(height: MpSpacing.lg),
-          // TODO(auth): wire Google, Apple and email sign-in once accounts
-          // exist. Until then each opens a sheet that says so, and the line
-          // under the row says it before anyone taps.
-          Row(
-            children: [
-              Expanded(
-                child: _ProviderButton(
-                  label: 'Continue with Google',
-                  onTap: signIn,
-                  child: const MpBrandMark(MpBrand.google),
-                ),
+          if (account == null)
+            const _SignInSoon()
+          else
+            ListenableBuilder(
+              listenable: account,
+              builder: (context, _) => _AccountRow(
+                account: account,
+                onSignIn: onSignIn,
+                onYourWeeks: onYourWeeks,
               ),
-              const SizedBox(width: MpSpacing.tileGap),
-              Expanded(
-                child: _ProviderButton(
-                  label: 'Continue with Apple',
-                  dark: true,
-                  onTap: signIn,
-                  // The Apple mark and the mail glyph sit a touch under
-                  // brandMark so all three read as the same size.
-                  child: MpBrandMark(
-                    MpBrand.apple,
-                    size: MpSize.brandMark - 2,
-                    color: c.paper,
-                  ),
-                ),
-              ),
-              const SizedBox(width: MpSpacing.tileGap),
-              Expanded(
-                child: _ProviderButton(
-                  label: 'Continue with email',
-                  onTap: signIn,
-                  child: Icon(
-                    LucideIcons.mail,
-                    size: MpSize.brandMark - 1,
-                    color: c.ink,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const MpCtaNote('Sign-in is coming soon. No account is needed to plan.'),
+            ),
         ],
       ),
     );
   }
 }
 
+/// The way into the account: sign in, or for someone signed in, their weeks.
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({
+    required this.account,
+    required this.onSignIn,
+    required this.onYourWeeks,
+  });
+
+  final AccountController account;
+  final VoidCallback? onSignIn;
+  final VoidCallback? onYourWeeks;
+
+  @override
+  Widget build(BuildContext context) {
+    if (account.isSignedIn) {
+      return Column(
+        children: [
+          MpSecondaryButton(label: 'Your weeks', onPressed: onYourWeeks),
+          MpCtaNote('Signed in as ${account.email}'),
+        ],
+      );
+    }
+    return Column(
+      children: [
+        MpSecondaryButton(
+          label: 'Continue with email',
+          onPressed: account.status == AccountStatus.restoring
+              ? null
+              : onSignIn,
+        ),
+        MpCtaNote(
+          account.wasSignedOut
+              ? 'You were signed out. Sign in again to see your weeks.'
+              : 'No account is needed to plan.',
+        ),
+      ],
+    );
+  }
+}
+
+/// The sign-in row of a build without accounts.
+class _SignInSoon extends StatelessWidget {
+  const _SignInSoon();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mp;
+    void signIn() => showSignInSheet(context);
+    return Column(
+      children: [
+        const _OrDivider(),
+        const SizedBox(height: MpSpacing.lg),
+        // TODO(auth): Google and Apple sign-in need developer accounts,
+        // and email needs a build with the sign-in service (app.dart,
+        // accountsFor). Until then each opens a sheet that says so, and the
+        // line under the row says it before anyone taps.
+        Row(
+          children: [
+            Expanded(
+              child: _ProviderButton(
+                label: 'Continue with Google',
+                onTap: signIn,
+                child: const MpBrandMark(MpBrand.google),
+              ),
+            ),
+            const SizedBox(width: MpSpacing.tileGap),
+            Expanded(
+              child: _ProviderButton(
+                label: 'Continue with Apple',
+                dark: true,
+                onTap: signIn,
+                // The Apple mark and the mail glyph sit a touch under
+                // brandMark so all three read as the same size.
+                child: MpBrandMark(
+                  MpBrand.apple,
+                  size: MpSize.brandMark - 2,
+                  color: c.paper,
+                ),
+              ),
+            ),
+            const SizedBox(width: MpSpacing.tileGap),
+            Expanded(
+              child: _ProviderButton(
+                label: 'Continue with email',
+                onTap: signIn,
+                child: Icon(
+                  LucideIcons.mail,
+                  size: MpSize.brandMark - 1,
+                  color: c.ink,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const MpCtaNote('Sign-in is coming soon. No account is needed to plan.'),
+      ],
+    );
+  }
+}
+
 /// Opens the bottom sheet the provider buttons lead to. It closes on Close,
 /// on the scrim, on Escape and on the system back gesture.
-Future<void> showSignInSheet(BuildContext context) {
-  final c = context.mp;
-  final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-  return showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: c.surface,
-    barrierColor: c.ink.withValues(alpha: 0.34),
-    barrierLabel: 'Close sign-in',
-    // One phone wide, like the page behind it, on a tablet too.
-    constraints: const BoxConstraints(maxWidth: MpSize.pageMax),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(MpRadius.hero)),
-    ),
-    sheetAnimationStyle: still
-        ? AnimationStyle.noAnimation
-        : const AnimationStyle(
-            duration: MpMotion.slide,
-            reverseDuration: MpMotion.select,
-          ),
-    builder: (context) => const _SignInSheet(),
-  );
-}
+Future<void> showSignInSheet(BuildContext context) => showMpSheet<void>(
+  context,
+  barrierLabel: 'Close sign-in',
+  builder: (context) => const _SignInSheet(),
+);
 
 class _SignInSheet extends StatelessWidget {
   const _SignInSheet();

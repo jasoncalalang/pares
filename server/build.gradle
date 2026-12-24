@@ -16,6 +16,7 @@ dependencies {
     implementation 'io.quarkus:quarkus-arc'
     implementation 'com.anthropic:anthropic-java:2.75.0'
     implementation 'org.postgresql:postgresql'
+    implementation 'org.bitbucket.b_c:jose4j'
     testImplementation 'io.quarkus:quarkus-junit5'
     testImplementation 'io.quarkus:quarkus-junit5-mockito'
     testImplementation 'io.rest-assured:rest-assured'

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import ph.mealpal.server.bank.MealBank;
+import ph.mealpal.server.db.Database;
 import ph.mealpal.server.db.TestDatabase;
 import ph.mealpal.server.prices.Observation.Status;
 
@@ -32,7 +33,7 @@ class JdbcPriceBookTest {
     @BeforeAll
     static void migrate() throws Exception {
         db = TestDatabase.create();
-        book = new JdbcPriceBook(PriceDatabase.dataSource(db.url()));
+        book = new JdbcPriceBook(Database.dataSource(db.url()));
     }
 
     @AfterAll

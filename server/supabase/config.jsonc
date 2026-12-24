@@ -1,0 +1,45 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // The local copy of what MealPal uses from Supabase: Postgres and Auth, with Mailpit to catch the
+  // emails. `supabase start` reads this file; a hosted project has its own settings (README, "Accounts").
+  "project_id": "mealpal",
+  "db": {
+    "major_version": 17
+  },
+  "auth": {
+    // Nothing opens this: people type the code from the email, there is no link to follow.
+    "site_url": "http://127.0.0.1:3000",
+    "jwt_expiry": 3600,
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    "email": {
+      // The code proves the address is the person's, for a new account and an old one alike.
+      "enable_confirmations": true,
+      "max_frequency": "60s",
+      // A wrong guess does not use the code up, so it is long: 8 digits, for 10 minutes.
+      "otp_length": 8,
+      "otp_expiry": 600,
+      "template": {
+        // A new address gets this one,
+        "confirmation": {
+          "subject": "Your MealPal code",
+          "content_path": "./supabase/templates/code.html"
+        },
+        // and a known address this one.
+        "magic_link": {
+          "subject": "Your MealPal code",
+          "content_path": "./supabase/templates/code.html"
+        }
+      }
+    }
+  },
+  "local_smtp": {
+    "enabled": true,
+    "port": 54324
+  },
+  "studio": { "enabled": false },
+  "realtime": { "enabled": false },
+  "storage": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}

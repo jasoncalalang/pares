@@ -9,11 +9,14 @@ import 'package:mealpal_ph/data/sample_week.dart';
 import 'package:mealpal_ph/mealpal_ph.dart';
 import 'package:mealpal_ph/design_system/design_system.dart';
 import 'package:mealpal_ph/screens/this_week_screen.dart';
+import 'package:mealpal_ph/state/account_controller.dart';
 import 'package:mealpal_ph/state/plan_draft.dart';
+import 'package:mealpal_ph/state/saved_weeks_controller.dart';
 import 'package:mealpal_ph/state/week_plan_controller.dart';
 import 'package:mealpal_ph/widgets/widgets.dart';
 
 import '../helpers.dart';
+import '../state/fakes.dart';
 
 /// A planner the test steers by hand: start and swap answer when their
 /// completer does, fetch answers with [fetchReply].
@@ -585,4 +588,187 @@ void main() {
       );
     },
   );
+
+  group('saving', () {
+    late SignedIn fakes;
+    late AccountController account;
+    late SavedWeeksController weeks;
+    late WeekPlanController plan;
+    late _ScriptedPlanner planner;
+    final asked = <String>[];
+
+    Future<void> pumpSaving(WidgetTester tester, {SavedWeek? opened}) async {
+      await phone(tester);
+      fakes = signedInFakes();
+      account = AccountController(fakes.auth, fakes.store);
+      weeks = SavedWeeksController(account, fakes.weeks);
+      await account.restore();
+      asked.clear();
+      planner = _ScriptedPlanner();
+      plan = WeekPlanController(
+        planner,
+        onWeekChanged: weeks.weekChanged,
+        wait: (_) => Future.value(),
+      );
+      addTearDown(() {
+        plan.dispose();
+        weeks.dispose();
+        account.dispose();
+      });
+      final draft = PlanDraft();
+      if (opened == null) {
+        plan.build(draft.brief);
+        planner.startReply.complete(_ready());
+      } else {
+        await weeks.open(opened.planId);
+        planner.fetchReply = _ready;
+        plan.open(opened);
+      }
+      await tester.pumpWidget(
+        host(
+          ThisWeekScreen(
+            draft: draft,
+            controller: plan,
+            onGrocery: () {},
+            onBack: () {},
+            saved: weeks,
+            onSave: (id) {
+              asked.add(id);
+              unawaited(weeks.save(id));
+            },
+            savedAt: opened?.savedAt,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    MpPillButton pill(WidgetTester tester, String label) =>
+        tester.widget(find.widgetWithText(MpPillButton, label));
+
+    testWidgets('a build without accounts offers no save', (tester) async {
+      await pump(tester);
+      expect(find.text('Save week'), findsNothing);
+    });
+
+    testWidgets('Save week keeps the week, and says so once', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpSaving(tester);
+      final size = tester.getSize(find.widgetWithText(MpPress, 'Save week'));
+      expect(size.height, greaterThanOrEqualTo(MpSize.tap));
+      final answer = Completer<SavedWeek>();
+      fakes.weeks.saves.add(answer.future);
+      await tester.tap(find.text('Save week'));
+      await tester.pump();
+      expect(asked, ['p1']);
+      expect(pill(tester, 'Saving').onTap, isNull);
+      answer.complete(savedWeek('p1'));
+      await tester.pumpAndSettle();
+      expect(pill(tester, 'Saved').onTap, isNull);
+      expect(
+        tester.getSemantics(find.text('Saved')),
+        isSemantics(isLiveRegion: true, label: 'Saved'),
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a save that failed says why and can be tried again', (
+      tester,
+    ) async {
+      await pumpSaving(tester);
+      fakes.weeks.saves.add(refusal(PlannerErrorKind.network));
+      await tester.tap(find.text('Save week'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Could not save this week. Check your connection and try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(pill(tester, 'Save week').onTap, isNotNull);
+    });
+
+    testWidgets('a week cannot be saved while a swap changes it, and a kept '
+        'one is saved again after', (tester) async {
+      await pumpSaving(tester);
+      await tester.tap(find.bySemanticsLabel('Swap breakfast'));
+      await tester.pump();
+      expect(pill(tester, 'Save week').onTap, isNull);
+      planner.swapReply.complete(_ready());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save week'));
+      await tester.pumpAndSettle();
+      expect(fakes.weeks.calls, hasLength(1));
+
+      planner.swapReply = Completer();
+      await tester.tap(find.bySemanticsLabel('Swap breakfast'));
+      await tester.pump();
+      expect(find.text('Saved'), findsOneWidget);
+      final other = nextAlternative(sampleWeek().first.meals.first);
+      planner.swapReply.complete(
+        _ready(week: [_mondayWith(other), ...sampleWeek().skip(1)]),
+      );
+      await tester.pumpAndSettle();
+      expect(fakes.weeks.calls, hasLength(2));
+      expect(find.text('Saved'), findsOneWidget);
+    });
+
+    testWidgets('an opened week is the saved one: its own numbers, no dates, '
+        'the day it was saved', (tester) async {
+      final opened = savedWeek('p1');
+      await pumpSaving(tester, opened: opened);
+      expect(find.text('Saved week'), findsOneWidget);
+      expect(find.text('This week'), findsNothing);
+      expect(find.text('YOUR WEEKS'), findsOneWidget);
+      expect(find.text('1,800 kcal/day'), findsOneWidget);
+      expect(find.text('≤ ₱3,000'), findsOneWidget);
+      final day = formatDay(opened.savedAt.toLocal(), now: DateTime.now());
+      expect(pill(tester, 'Saved $day').onTap, isNull);
+      expect(find.bySemanticsLabel('Monday'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MpDayStrip),
+          matching: find.byType(Text),
+        ),
+        findsNWidgets(7),
+      );
+      expect(find.text('BREAKFAST'), findsOneWidget);
+      expect(find.text('See grocery list'), findsOneWidget);
+    });
+
+    testWidgets('an opened week whose plan is gone can be read but not '
+        'swapped', (tester) async {
+      planner = _ScriptedPlanner();
+      await pumpSaving(tester, opened: savedWeek('p1'));
+      planner.fetchReply = () =>
+          throw const PlannerException(PlannerErrorKind.notFound);
+      plan.open(savedWeek('p1'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('can no longer be changed'), findsOneWidget);
+      expect(find.text('BREAKFAST'), findsOneWidget);
+      final swap = tester.widget<MpMealCard>(find.byType(MpMealCard).first);
+      expect(swap.onSwap, isNull);
+      expect(find.text('See grocery list'), findsOneWidget);
+    });
+
+    testWidgets('an opened week at the planner\'s maximum says so', (
+      tester,
+    ) async {
+      await pumpSaving(
+        tester,
+        opened: SavedWeek(
+          planId: 'p1',
+          savedAt: DateTime.utc(2026, 12, 27),
+          week: sampleWeek(),
+          brief: PlanBrief(
+            targetKcal: PlanDraft.plannerMaxKcal,
+            budgetPhp: 5000,
+            goal: Goal.gain,
+            storeIds: ['palengke'],
+          ),
+        ),
+      );
+      expect(find.text('4,500 kcal/day (planner max)'), findsOneWidget);
+    });
+  });
 }

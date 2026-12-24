@@ -41,5 +41,8 @@ nb-configuration.xml
 .certs/
 # USDA downloads and the index built from them
 /tools/usda/data/
+# What the Supabase CLI keeps beside its config
+/supabase/.branches/
+/supabase/.temp/
 # Local price reports (README.md, Run it on your own machine)
 /price-reports/

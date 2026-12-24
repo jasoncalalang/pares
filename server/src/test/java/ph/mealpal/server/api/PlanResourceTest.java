@@ -24,7 +24,7 @@ class PlanResourceTest {
             {"targetKcal": 2565, "budgetPhp": 2000, "goal": "lose", "storeIds": ["palengke"]}
             """;
 
-    private static String week(String lunch) {
+    static String week(String lunch) {
         return Weekday.stream()
                 .map(d -> """
                         {"weekday": "%s", "meals": [
@@ -50,7 +50,7 @@ class PlanResourceTest {
     }
 
     /** Polls until the plan stops building; each read moves the planner along. */
-    private static ValidatableResponse settled(String id) {
+    static ValidatableResponse settled(String id) {
         for (int i = 0; i < 20; i++) {
             String status = app().get("/v1/plans/" + id).then().statusCode(200).extract().path("status");
             if (!"building".equals(status)) {
@@ -60,7 +60,7 @@ class PlanResourceTest {
         return app().get("/v1/plans/" + id).then().statusCode(200);
     }
 
-    private static String newPlan() {
+    static String newPlan() {
         return app().contentType(ContentType.JSON).body(REQUEST)
                 .post("/v1/plans")
                 .then().statusCode(202)

@@ -1,13 +1,13 @@
-package ph.mealpal.server.prices;
+package ph.mealpal.server.db;
 
 import java.util.regex.Pattern;
 import org.postgresql.ds.PGSimpleDataSource;
 
 /**
- * Connects to the price book's Postgres. There is no pool: a server opens a connection when a plan
- * starts and once a week for a run, and it scales to zero in between.
+ * Connects to the server's Postgres: the price book and the saved weeks. There is no pool: a connection
+ * is opened when a plan starts or someone opens their weeks, and the server scales to zero in between.
  */
-public final class PriceDatabase {
+public final class Database {
 
     /**
      * The driver has no user:password@host form: it takes all of that for the host's name and writes it,
@@ -15,7 +15,7 @@ public final class PriceDatabase {
      */
     private static final Pattern SHAPE = Pattern.compile("jdbc:postgresql://[\\w.-]+(:\\d+)?/[^@?]*(\\?.*)?");
 
-    private PriceDatabase() {}
+    private Database() {}
 
     /** Reads the JDBC URL without connecting. The URL holds the password, so no error repeats it. */
     public static PGSimpleDataSource dataSource(String url) {
@@ -35,7 +35,7 @@ public final class PriceDatabase {
     }
 
     private static IllegalStateException notAUrl() {
-        return new IllegalStateException("mealpal.prices.database-url is not a Postgres JDBC URL; it looks like "
+        return new IllegalStateException("mealpal.database.url is not a Postgres JDBC URL; it looks like "
                 + "jdbc:postgresql://<host>:5432/postgres?user=<user>&password=<password>&sslmode=require");
     }
 }

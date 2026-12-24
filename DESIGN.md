@@ -77,7 +77,9 @@ Consequences that are intended:
 
 Every colour the app chooses is a token on `MpColors`. Names below are the
 token names. The one exception is the Google and Apple marks on the sign-in
-buttons, which are the providers' own shapes and colours.
+buttons, which are the providers' own shapes and colours. They show only in a
+build without accounts, over a sheet that says sign-in is coming; a build with
+accounts offers email alone until those two work.
 
 | Token | Hex | Role |
 | --- | --- | --- |
@@ -149,8 +151,8 @@ magazine department line does. They are the only uppercase text.
 - Single column, 22px gutters, one phone width. Pinned action at the bottom.
   On a wider screen (a tablet, a phone on its side) the column stays 430
   wide at most and sits in the middle; it is never stretched.
-- Radius follows size, soft but not round: hero card, plates and the
-  sign-in sheet 20, cards 16 to 18, the primary button and macro cards 15,
+- Radius follows size, soft but not round: hero card, plates and
+  bottom sheets 20, cards 16 to 18, the primary button and macro cards 15,
   store tiles 14, inputs, the gender choice, meal photos and secondary
   buttons 13, the goal choice and day cells 12, small squares 7 to 11.
   Fully round: chips, pills, bars and the round steppers.
@@ -212,7 +214,10 @@ builds or a meal swaps.
 | Your daily target | The dark hero card with the calorie number |
 | Where do you shop? | The weekly budget, then the store grid |
 | This week | The selected day's four meal cards |
+| Saved week | As This week, by day and without dates |
 | Grocery list | The estimated total against the budget |
+| Your weeks | The saved weeks, the last saved first |
+| Sign in (a sheet) | The one field: the email, then the code |
 
 ## Kept on purpose
 

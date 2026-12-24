@@ -5,10 +5,12 @@
 # Secrets are created by hand first, so no key passes through this script:
 #   gcloud secrets create anthropic-api-key --data-file=-   (paste the key, then Ctrl-D)
 #   openssl rand -base64 32 | tr -d '\n' | gcloud secrets create mealpal-app-key --data-file=-
-# The price book is optional. Each of its two secrets is wired in once it exists (README.md, Prices);
-# run setup again after creating one:
-#   mealpal-prices-db-url   the price book's JDBC URL
+# The database and the price runs are optional. Each secret is wired in once it exists (README.md, Prices
+# and Accounts); run setup again after creating one:
+#   mealpal-db-url          the database's JDBC URL: prices, and saved weeks
 #   anthropic-webhook-key   the Console webhook's signing key
+# ACCOUNTS_ISSUER=https://<project ref>.supabase.co/auth/v1 on deploy turns accounts on; they need the database.
+# Later releases keep it from the running service; ACCOUNTS_ISSUER=off turns accounts off.
 set -euo pipefail
 
 : "${PROJECT:?set PROJECT to the Google Cloud project id}"
@@ -18,10 +20,22 @@ SA="mealpal-api@${PROJECT}.iam.gserviceaccount.com"
 LOCK="anthropic/claude-lock.json"
 
 # Listed once and up front, so a failed lookup stops the script instead of reading as "no such secret"
-# and quietly deploying without the price book.
+# and quietly deploying without the database.
 SECRETS=""
 list_secrets() { SECRETS=$(gcloud secrets list --project "$PROJECT" --format 'value(name.basename())'); }
 has_secret() { grep -qx "$1" <<<"$SECRETS"; }
+
+# The issuer the running service has, or nothing: a deploy replaces every variable, so what is not passed
+# again is gone. Listed first for the same reason as the secrets: describe fails alike for "no such
+# service" and for no connection.
+live_issuer() {
+  local found service
+  found=$(gcloud run services list --project "$PROJECT" --region "$REGION" --format 'value(metadata.name)')
+  grep -qx "$SERVICE" <<<"$found" || return 0
+  service=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format json)
+  jq -r '.spec.template.spec.containers[0].env[]?
+    | select(.name == "MEALPAL_ACCOUNTS_ISSUER") | .value // empty' <<<"$service"
+}
 
 case "${1:-}" in
   setup)
@@ -33,7 +47,7 @@ case "${1:-}" in
     # The service reads only its own secrets; nothing else in the project.
     list_secrets
     wanted=(anthropic-api-key mealpal-app-key)
-    for optional in mealpal-prices-db-url anthropic-webhook-key; do
+    for optional in mealpal-db-url anthropic-webhook-key; do
       if has_secret "$optional"; then wanted+=("$optional"); fi
     done
     for secret in "${wanted[@]}"; do
@@ -48,10 +62,17 @@ case "${1:-}" in
     vars="MEALPAL_AGENT_PLANNER_ID=${planner},MEALPAL_AGENT_ENVIRONMENT_ID=${environment}"
     secrets="ANTHROPIC_API_KEY=anthropic-api-key:latest,MEALPAL_API_APP_KEY=mealpal-app-key:latest"
     list_secrets
-    if has_secret mealpal-prices-db-url; then
-      secrets+=",MEALPAL_PRICES_DATABASE_URL=mealpal-prices-db-url:latest"
+    if has_secret mealpal-db-url; then
+      secrets+=",MEALPAL_DATABASE_URL=mealpal-db-url:latest"
     else
-      echo "no mealpal-prices-db-url secret: plans will use the meal bank's estimated prices" >&2
+      echo "no mealpal-db-url secret: plans will use the meal bank's estimated prices" >&2
+    fi
+    issuer="${ACCOUNTS_ISSUER:-}"
+    if [ -z "$issuer" ]; then issuer=$(set -e; live_issuer); fi
+    if [ -n "$issuer" ] && [ "$issuer" != off ]; then
+      vars+=",MEALPAL_ACCOUNTS_ISSUER=${issuer}"
+    else
+      echo "accounts are off: nobody will be able to sign in" >&2
     fi
     if has_secret anthropic-webhook-key; then
       store=$(jq -er '.resources["./memory_stores/price-book.yaml"].id' "$LOCK") || {

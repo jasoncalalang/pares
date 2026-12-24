@@ -21,10 +21,12 @@ class GroceryListScreen extends StatefulWidget {
     super.key,
     required this.list,
     required this.onBack,
+    this.backLabel = 'THIS WEEK',
   });
 
   final GroceryList list;
   final VoidCallback onBack;
+  final String backLabel;
 
   @override
   State<GroceryListScreen> createState() => _GroceryListScreenState();
@@ -72,7 +74,7 @@ class _GroceryListScreenState extends State<GroceryListScreen> {
     final empty = list.sections.isEmpty;
     return MpPage(
       content: [
-        MpBackHeader(label: 'THIS WEEK', onBack: widget.onBack),
+        MpBackHeader(label: widget.backLabel, onBack: widget.onBack),
         const SizedBox(height: 9),
         const MpTitle(
           title: 'Grocery list',

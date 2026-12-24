@@ -7,9 +7,11 @@ import 'package:mealpal_ph/data/sample_week.dart';
 import 'package:mealpal_ph/design_system/design_system.dart';
 import 'package:mealpal_ph/mealpal_ph.dart';
 import 'package:mealpal_ph/screens/welcome_screen.dart';
+import 'package:mealpal_ph/state/account_controller.dart';
 import 'package:mealpal_ph/widgets/widgets.dart';
 
 import '../helpers.dart';
+import '../state/fakes.dart';
 
 /// The lead plate's price, read from the data like the sticker does.
 String get _stickerPrice =>
@@ -217,5 +219,78 @@ void main() {
       final size = tester.getSize(find.bySemanticsLabel('Continue with $provider'));
       expect(size.height, greaterThanOrEqualTo(44), reason: provider);
     }
+  });
+
+  group('in a build with accounts', () {
+    late FakeAuth auth;
+    late FakeStore store;
+    late AccountController account;
+    var signIns = 0;
+    var weeks = 0;
+
+    Future<void> pumpWith(WidgetTester tester, {AuthSession? kept}) async {
+      await phone(tester);
+      auth = FakeAuth();
+      store = FakeStore(kept);
+      account = AccountController(auth, store);
+      addTearDown(account.dispose);
+      signIns = weeks = 0;
+      await tester.pumpWidget(
+        host(
+          WelcomeScreen(
+            exampleDay: sampleWeek().first,
+            onStart: () => starts++,
+            account: account,
+            onSignIn: () => signIns++,
+            onYourWeeks: () => weeks++,
+          ),
+        ),
+      );
+    }
+
+    testWidgets('offers the one sign-in that works, and says it is not '
+        'needed', (tester) async {
+      await pumpWith(tester);
+      // Until the phone's storage has answered there is nothing to press.
+      await tester.tap(find.text('Continue with email'));
+      expect(signIns, 0);
+      await account.restore();
+      await tester.pumpAndSettle();
+      expect(find.text('No account is needed to plan.'), findsOneWidget);
+      expect(find.text('or continue with'), findsNothing);
+      expect(find.bySemanticsLabel('Continue with Google'), findsNothing);
+      expect(find.bySemanticsLabel('Continue with Apple'), findsNothing);
+      expect(find.textContaining('coming soon'), findsNothing);
+      expect(find.byType(MpCta), findsOneWidget);
+      await tester.tap(find.text('Continue with email'));
+      expect(signIns, 1);
+    });
+
+    testWidgets('someone signed in goes to their weeks', (tester) async {
+      await pumpWith(tester, kept: session(1));
+      await account.restore();
+      await tester.pumpAndSettle();
+      expect(find.text('Continue with email'), findsNothing);
+      expect(find.text('Signed in as ana@example.com'), findsOneWidget);
+      await tester.tap(find.text('Your weeks'));
+      expect(weeks, 1);
+      expect(find.text('Find my calorie target'), findsOneWidget);
+    });
+
+    testWidgets('someone the service signed out is told so', (tester) async {
+      await pumpWith(tester, kept: session(1, lasts: Duration.zero));
+      await account.restore();
+      auth.refreshes.add(const AuthException(AuthErrorKind.refused));
+      await expectLater(
+        account.call((_) async {}),
+        throwsA(isA<PlannerException>()),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('You were signed out. Sign in again to see your weeks.'),
+        findsOneWidget,
+      );
+      expect(find.text('Continue with email'), findsOneWidget);
+    });
   });
 }
