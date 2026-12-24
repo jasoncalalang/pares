@@ -3,6 +3,8 @@ package ph.mealpal.server.api;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
+import jakarta.ws.rs.container.ResourceInfo;
+import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.Provider;
@@ -16,6 +18,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
  * finds the URL cannot start sessions on the account. It ships inside the
  * app, so it slows abuse rather than stopping it; the workspace spend limit
  * is the hard stop. With no key configured (local dev) nothing is checked.
+ * The one exception is a resource marked {@link SignedByAnthropic}.
  */
 @Provider
 public class AppKeyFilter implements ContainerRequestFilter {
@@ -26,9 +29,15 @@ public class AppKeyFilter implements ContainerRequestFilter {
     @ConfigProperty(name = "mealpal.api.app-key")
     Optional<String> appKey;
 
+    @Context
+    ResourceInfo called;
+
     @Override
     public void filter(ContainerRequestContext request) {
         if (appKey.isEmpty() || appKey.get().isBlank()) {
+            return;
+        }
+        if (called.getResourceClass().isAnnotationPresent(SignedByAnthropic.class)) {
             return;
         }
         String sent = request.getHeaderString(HEADER);

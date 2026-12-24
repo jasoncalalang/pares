@@ -192,7 +192,6 @@ public final class MealBank {
             throw new IllegalStateException("Meal '" + raw.id() + "' has no ingredients.");
         }
         List<MealIngredient> refs = new ArrayList<>();
-        BigDecimal cost = BigDecimal.ZERO;
         BigDecimal kcal = BigDecimal.ZERO;
         for (RawRef ref : raw.ingredients()) {
             Ingredient ingredient = ref.id() == null ? null : catalog.get(ref.id());
@@ -204,11 +203,10 @@ public final class MealBank {
                         + " for ingredient '" + ref.id() + "'; a quantity must be more than zero.");
             }
             refs.add(new MealIngredient(ref.id(), ref.qty()));
-            BigDecimal qty = BigDecimal.valueOf(ref.qty());
-            cost = cost.add(qty.multiply(BigDecimal.valueOf(ingredient.pricePhpPerUnit())));
-            kcal = kcal.add(kcalOf(qty, ingredient));
+            kcal = kcal.add(kcalOf(BigDecimal.valueOf(ref.qty()), ingredient));
         }
-        int expected = cost.setScale(0, RoundingMode.HALF_UP).intValueExact();
+        BigDecimal cost = costOf(refs, catalog);
+        int expected = rounded(cost);
         if (expected != raw.pricePhp()) {
             throw new IllegalStateException("Meal '" + raw.id() + "' has pricePhp " + raw.pricePhp()
                     + " but its ingredients cost " + expected + " (" + cost.stripTrailingZeros().toPlainString()
@@ -230,6 +228,32 @@ public final class MealBank {
             eaten = eaten.multiply(ingredient.edible().fraction());
         }
         return eaten.multiply(ingredient.kcalPer100g()).movePointLeft(2);
+    }
+
+    /**
+     * This bank with the given unit prices in place of its estimates, by ingredient id, and each meal's
+     * pricePhp worked out again from them. Everything that reads a price reads it from the bank, so one
+     * priced bank keeps a plan's brief, its budget check and its groceries on the same numbers.
+     */
+    public MealBank pricedAt(Map<String, BigDecimal> unitPrices) {
+        Map<String, Ingredient> priced = new LinkedHashMap<>();
+        for (Ingredient i : ingredients) {
+            BigDecimal price = unitPrices.get(i.id());
+            priced.put(i.id(), price == null ? i : i.pricedAt(price.doubleValue()));
+        }
+        return new MealBank(meals.stream().map(m -> m.pricedAt(rounded(costOf(m.ingredients(), priced)))).toList(), priced);
+    }
+
+    /** What the ingredients of one serving cost, exactly. */
+    private static BigDecimal costOf(List<MealIngredient> refs, Map<String, Ingredient> catalog) {
+        return refs.stream()
+                .map(ref -> BigDecimal.valueOf(ref.qty())
+                        .multiply(BigDecimal.valueOf(catalog.get(ref.id()).pricePhpPerUnit())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static int rounded(BigDecimal pesos) {
+        return pesos.setScale(0, RoundingMode.HALF_UP).intValueExact();
     }
 
     public List<Meal> meals() {

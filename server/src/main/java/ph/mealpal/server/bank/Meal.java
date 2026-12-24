@@ -12,6 +12,10 @@ import java.util.List;
 public record Meal(String id, List<Slot> slots, String name, int kcal, int pricePhp, String image,
         List<MealIngredient> ingredients) {
 
+    Meal pricedAt(int pricePhp) {
+        return new Meal(id, slots, name, kcal, pricePhp, image, ingredients);
+    }
+
     /** "lunch or dinner", for messages. */
     public String slotsInWords() {
         return String.join(" or ", slots.stream().map(Slot::json).toList());

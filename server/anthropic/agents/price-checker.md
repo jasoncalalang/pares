@@ -111,7 +111,9 @@ Bantay Presyo are palengke prices. A price for any other store is not used.
   unit, the unit one of kg, g, l, ml or pc. A 1 L bottle is
   `{"qty": 1, "unit": "l"}`, a tray of 30 eggs `{"qty": 30, "unit": "pc"}`,
   a 250 g pack `{"qty": 250, "unit": "g"}`. A price per bundle, tali or
-  tumpok with no weight cannot be used: put it in missing instead.
+  tumpok with no weight cannot be used: put it in missing instead. Neither
+  can a price by weight for something the task counts in pc (corn, saba):
+  find a price per piece or per counted pack.
 - sourceUrl is the exact page or PDF the price is on.
 - observedOn is the date for the price, YYYY-MM-DD, in the 14 days before
   runOn.

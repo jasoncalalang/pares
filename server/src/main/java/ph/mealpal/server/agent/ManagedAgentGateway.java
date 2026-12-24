@@ -1,14 +1,12 @@
 package ph.mealpal.server.agent;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
 import com.anthropic.core.ObjectMappers;
 import com.anthropic.errors.NotFoundException;
 import com.anthropic.models.beta.BetaCurrency;
 import com.anthropic.models.beta.BetaMonetaryAmount;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsBudgetLimit;
-import com.anthropic.models.beta.sessions.BetaManagedAgentsMemoryStoreResourceParam;
 import com.anthropic.models.beta.sessions.BetaManagedAgentsSession;
 import com.anthropic.models.beta.sessions.SessionCreateParams;
 import com.anthropic.models.beta.sessions.events.BetaManagedAgentsSessionEvent;
@@ -18,8 +16,8 @@ import com.anthropic.models.beta.sessions.events.BetaManagedAgentsUserCustomTool
 import com.anthropic.models.beta.sessions.events.BetaManagedAgentsUserMessageEventParams;
 import com.anthropic.models.beta.sessions.events.EventSendParams;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,11 +31,7 @@ import ph.mealpal.server.agent.SessionEvent.ToolCall;
 import ph.mealpal.server.agent.SessionEvent.ToolResult;
 import ph.mealpal.server.agent.SessionEvent.UserMessage;
 
-/**
- * The planner on Claude Managed Agents. Credentials resolve the way the `ant`
- * CLI's do: ANTHROPIC_API_KEY when set (Cloud Run reads it from Secret
- * Manager), otherwise the profile from `ant auth login` on a dev machine.
- */
+/** The planner on Claude Managed Agents. */
 @ApplicationScoped
 public class ManagedAgentGateway implements AgentGateway {
 
@@ -46,24 +40,11 @@ public class ManagedAgentGateway implements AgentGateway {
     @Inject
     AgentConfig config;
 
-    private volatile AnthropicClient client;
+    @Inject
+    Instance<AnthropicClient> anthropic;
 
     private AnthropicClient client() {
-        if (client == null) {
-            synchronized (this) {
-                if (client == null) {
-                    client = AnthropicOkHttpClient.fromEnv();
-                }
-            }
-        }
-        return client;
-    }
-
-    @PreDestroy
-    void close() {
-        if (client != null) {
-            client.close();
-        }
+        return anthropic.get();
     }
 
     @Override
@@ -75,7 +56,7 @@ public class ManagedAgentGateway implements AgentGateway {
 
         SessionCreateParams.Metadata.Builder tags = SessionCreateParams.Metadata.builder();
         metadata.forEach((k, v) -> tags.putAdditionalProperty(k, JsonValue.from(v)));
-        SessionCreateParams.Builder params = SessionCreateParams.builder()
+        SessionCreateParams params = SessionCreateParams.builder()
                 .agent(agentId)
                 .environmentId(environmentId)
                 .title(title)
@@ -87,16 +68,9 @@ public class ManagedAgentGateway implements AgentGateway {
                                 .currency(BetaCurrency.USD)
                                 .build())
                         .build())
-                .addInitialEvent(userMessage(kickoff));
-        config.priceBookId().ifPresent(store -> params.addResource(BetaManagedAgentsMemoryStoreResourceParam.builder()
-                .type(BetaManagedAgentsMemoryStoreResourceParam.Type.MEMORY_STORE)
-                .memoryStoreId(store)
-                .access(BetaManagedAgentsMemoryStoreResourceParam.Access.READ_ONLY)
-                .instructions("Current store prices and availability, written by the price-check agent. "
-                        + "Read it before choosing meals.")
-                .build()));
-
-        String sessionId = client().beta().sessions().create(params.build()).id();
+                .addInitialEvent(userMessage(kickoff))
+                .build();
+        String sessionId = client().beta().sessions().create(params).id();
         LOG.infof("Planner session %s: https://platform.claude.com/workspaces/%s/sessions/%s",
                 sessionId, config.workspace(), sessionId);
         return sessionId;

@@ -16,9 +16,6 @@ public interface AgentConfig {
 
     Optional<String> environmentId();
 
-    /** Shared store the price-check agent fills; mounted read-only into plans when set. */
-    Optional<String> priceBookId();
-
     /** Hard spend cap per plan session, in US cents at list price. */
     @WithDefault("100")
     int sessionBudgetCents();

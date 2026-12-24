@@ -94,6 +94,7 @@ initial_events:
 
       "Counted in" is how the meal bank measures the ingredient. Record each
       price in the source's own amount and unit; the server converts it.
+      Something counted in pc needs a price per piece or per counted pack.
     rubric:
       type: text
       # A starter rubric: tune it after the first runs.
@@ -113,4 +114,5 @@ initial_events:
            in missing with its reason.
         8. No price per bundle, tali or tumpok without a stated weight appears in
            prices.
-        9. sources.md lists every site tried this run and whether it gave prices.
+        9. No price by weight appears for an ingredient counted in pc.
+        10. sources.md lists every site tried this run and whether it gave prices.

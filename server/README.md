@@ -39,7 +39,8 @@ otherwise the profile from `ant auth login`.
 
 When `MEALPAL_API_APP_KEY` is set, every call needs the header
 `X-MealPal-Key` with that value, or it gets `401`. It keeps strangers from
-spending the planner budget; it is not a user login.
+spending the planner budget; it is not a user login. The one route without it
+is `/webhooks/anthropic`, which takes only events signed by Anthropic.
 
 ## Deploy to Cloud Run
 
@@ -55,6 +56,9 @@ openssl rand -base64 32 | tr -d '\n' | gcloud secrets create mealpal-app-key --d
 PROJECT=<project id> deploy/cloud-run.sh setup     # once
 PROJECT=<project id> deploy/cloud-run.sh deploy    # every release
 ```
+
+Two more secrets turn on real prices; without them the server runs on the
+bank's estimates. See [Turn it on in the cloud](#turn-it-on-in-the-cloud).
 
 The agent and environment ids come from `anthropic/claude-lock.json`, so run
 `ant apply` against the same workspace as the API key.
@@ -117,9 +121,9 @@ slots, name, kcal and pricePhp. The server does the arithmetic from
 `src/main/resources/meal-bank.json`, which holds an `ingredients` catalog and,
 per meal, the quantity per serving of each ingredient. The bank holds 30
 Filipino dishes. A meal's `pricePhp` and `kcal` are both computed from its
-ingredients, and the bank refuses to load when either disagrees. Quantities and
-unit prices are placeholder estimates until the price checker's price book
-exists; the calories are not placeholders (below).
+ingredients, and the bank refuses to load when either disagrees. Quantities are
+estimates, and so are the unit prices, which a plan uses wherever the price
+book has no checked price; the calories come from USDA data (below).
 
 ## Where the calories come from
 
@@ -173,8 +177,10 @@ with prices people actually see, in four parts:
 2. **The checks.** `PriceIntake` reads `prices.json` and trusts none of it.
    A line is rejected unless it names a bank ingredient and a covered store,
    comes from an allowed site, is dated in the 14 days before the run, and
-   converts into the bank's unit (weight to g, or to ml and pc through the
-   bank's grams per unit; volume to ml; a count to pc). A line that passes
+   converts into the bank's unit (weight to g, or to ml through the bank's
+   density; volume to ml; a count to pc). Something counted in pieces needs a
+   price per piece: the bank knows only the weight eaten of an ear of corn or a
+   saba, not the weight a person pays for. A line that passes
    but moves more than 1.5 times from the last accepted price, or, for a first
    price, more than 3 times from the bank's estimate, is held for a person.
 3. **The book.** `pricebook.runs` and `pricebook.observations` in Postgres
@@ -182,14 +188,137 @@ with prices people actually see, in four parts:
    reason and the agent's own words; `pricebook.current_prices` is each
    ingredient's latest accepted price per store. The schema is not `public`,
    so Supabase's Data API cannot reach it; the server connects as the owner.
-4. **Using them.** Not wired yet: the endpoint that takes a finished run,
-   and pricing meals from `current_prices`.
+4. **Using them.** When a run stops, Anthropic posts an event to
+   `/webhooks/anthropic`. The server checks its signature, reads the
+   `prices.json` that session wrote (every other session wrote none), checks it
+   and records it, once. A plan is then priced when it is created: each
+   ingredient at the picked store the app will list it under (`StoreMap`, from
+   `stores.json`), and only from that store's own price. Where the book has
+   none, the bank's estimate stands. The prices are kept in the session's
+   metadata, so next week's run never changes a week already planned.
+
+Without a database, or when it cannot be reached, plans use the bank's
+estimates.
 
 `PriceCheckerFilesTest` keeps the parts in step: the server's stores and
 source sites (`mealpal.prices.*` in `application.properties`) must match the
 agent's, every store must exist in the app's catalog, and the weekly run must
 list exactly the bank's ingredients (when the bank changes, the failure prints
-the lines to paste).
+the lines to paste). The app's `test/stores/server_stores_parity_test.dart`
+holds `stores.json` to the app's own grocery list for every choice of stores.
+
+### Run it on your own machine
+
+All of this works locally, with no Supabase project, no deploy and no paid
+price run: Postgres in Docker, and price reports from a folder in place of the
+agent's memory store. From this directory:
+
+```sh
+# 1. The database, once; it creates the tables on its first start
+docker run -d --name mealpal-prices -p 127.0.0.1:5432:5432 \
+  -e POSTGRES_HOST_AUTH_METHOD=trust \
+  -v "$PWD/supabase/migrations:/docker-entrypoint-initdb.d:ro" postgres:17
+
+# 2. A price report. The file's name is the run's, and a run is recorded once,
+#    so give each new report a new name.
+mkdir -p price-reports
+cat > price-reports/try-1.json <<EOF
+{"prices": [
+  {"ingredientId": "rice", "store": "palengke", "pricePhp": 52, "per": {"qty": 1, "unit": "kg"},
+   "source": "made up", "sourceUrl": "https://www.da.gov.ph/", "observedOn": "$(date +%F)"}
+]}
+EOF
+
+# 3. The server, with the price book on (and the planner's ids, as in Run it)
+export MEALPAL_PRICES_DATABASE_URL='jdbc:postgresql://127.0.0.1:5432/postgres?user=postgres'
+export MEALPAL_PRICES_REPORTS_DIR="$PWD/price-reports"
+export MEALPAL_PRICES_WEBHOOK_KEY="whsec_$(printf 'only for this machine' | base64)"
+./gradlew quarkusDev
+
+# 4. In another terminal, with the same MEALPAL_PRICES_WEBHOOK_KEY
+python3 -I tools/prices/collect_run.py try-1
+```
+
+New plans now use the prices it accepted. The planner itself still runs on
+Claude Managed Agents, so building a plan needs Anthropic credentials; without
+a server at all, the app plans from its sample bank.
+
+To collect a real price checker run into a local server, leave
+`MEALPAL_PRICES_REPORTS_DIR` out, set `MEALPAL_PRICES_MEMORY_STORE_ID` to the
+store's id from `anthropic/claude-lock.json`, and pass the run's session id to
+`collect_run.py`: Anthropic's webhook cannot reach your machine.
+
+### Turn it on in the cloud
+
+1. Create the tables in a Supabase project, from this directory. `db push`
+   goes to a local database unless it is told otherwise:
+
+   ```sh
+   supabase db push --remote=<project ref>
+   ```
+
+   Supabase pauses a free project after about a week with little activity.
+   Plans then fall back to the estimates, and a run that finishes meanwhile is
+   not recorded. A paid plan does not pause.
+
+2. Store the database's JDBC URL as a secret. Take the host from the
+   dashboard's Connect dialog, **Session pooler** (port 5432): Cloud Run needs
+   IPv4, which the direct connection has only as a paid add-on. Percent-encode
+   any `&`, `%`, `+`, `#` or `$` in the password.
+
+   ```sh
+   # paste, then Ctrl-D:
+   # jdbc:postgresql://<pooler host>:5432/postgres?user=postgres.<project ref>&password=<password>&sslmode=require
+   tr -d '\n' | gcloud secrets create mealpal-prices-db-url --data-file=-
+   ```
+
+3. Create the price checker, its store and its schedule, and update the
+   planner, from `anthropic/`. This starts the weekly runs, which cost money:
+
+   ```sh
+   ant apply --dry-run -v agents environments memory_stores deployments
+   ant apply agents environments memory_stores deployments
+   ```
+
+   Commit the `claude-lock.json` it updates: the deploy script reads the
+   store's id from it.
+
+4. In the Console, under Manage, Webhooks, add
+   `https://<service url>/webhooks/anthropic` for `session.status_idled` and
+   `session.status_terminated`. The signing key is shown once:
+
+   ```sh
+   tr -d '\n' | gcloud secrets create anthropic-webhook-key --data-file=-   # paste it, then Ctrl-D
+   ```
+
+5. Run `deploy/cloud-run.sh setup` again, so the service may read the new
+   secrets, then `deploy/cloud-run.sh deploy`. Do this soon after step 4: the
+   webhook answers `503` until the key is deployed, and Anthropic turns off an
+   endpoint that keeps failing.
+
+### Look after it
+
+Each run logs how many lines it accepted, held and rejected. Held lines wait
+for a person. Look at them, then accept the ones that are right:
+
+```sql
+select id, ingredient_id, store_id, unit_price_php, reason, source_url
+from pricebook.observations where status = 'held' order by id desc;
+
+update pricebook.observations set status = 'accepted' where status = 'held' and id = <id>;
+```
+
+Anthropic tries an event three times, then drops it. If a run is missing from
+`pricebook.runs`, the last prices stay in use and next Sunday's run replaces
+them. To collect it sooner, open its session in the Console. If it is waiting
+for someone to allow a tool call (the server logs a warning when it had
+prices already), allow or deny the call and it goes on. If it has finished,
+collect it by hand with the webhook's signing key:
+
+```sh
+read -rs MEALPAL_PRICES_WEBHOOK_KEY && export MEALPAL_PRICES_WEBHOOK_KEY   # paste the key, then Enter
+python3 -I tools/prices/collect_run.py <session id> https://<service url>
+```
 
 ## USDA tools
 

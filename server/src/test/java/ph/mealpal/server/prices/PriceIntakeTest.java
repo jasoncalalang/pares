@@ -77,11 +77,16 @@ class PriceIntakeTest {
     }
 
     @Test
-    void aPricePerKiloOfSomethingCountedInPiecesUsesTheBanksPieceWeight() {
-        // Saba is counted in pieces of 81 g: 80 per kg is 6.48 a piece.
-        Observation saba = one(line("ingredientId", "saba", "pricePhp", 80));
-        assertEquals(Status.ACCEPTED, saba.status(), saba.reason());
-        assertEquals(new BigDecimal("6.480000"), saba.unitPricePhp());
+    void aPieceIsPricedOnlyByThePiece() {
+        // The bank's weight of a piece is what is eaten of it: 102 g of kernels from an ear sold with its
+        // cob. By that weight an ear at 80 a kilo would cost 8, less than half of what a person pays.
+        for (String id : List.of("corn", "saba", "egg")) {
+            assertRejected(one(line("ingredientId", id, "pricePhp", 80)),
+                    id + " is counted in pc; a price per kg cannot be turned into that.");
+        }
+        Observation corn = one(line("ingredientId", "corn", "pricePhp", 60, "per", Map.of("qty", 3, "unit", "pc")));
+        assertEquals(Status.ACCEPTED, corn.status(), corn.reason());
+        assertEquals(new BigDecimal("20.000000"), corn.unitPricePhp());
     }
 
     @Test
@@ -179,5 +184,37 @@ class PriceIntakeTest {
         assertThrows(IllegalArgumentException.class, () -> PriceReport.parse("prices: rice 52"));
         assertThrows(IllegalArgumentException.class, () -> PriceReport.parse("{\"prices\": 3}"));
         assertTrue(PriceReport.parse("{\"prices\": []}").prices().isEmpty());
+    }
+
+    private Observation raw(String line) {
+        return intake.check(PriceReport.parse("{\"prices\": [" + line + "]}"), RUN_ON, Map.of()).get(0);
+    }
+
+    private static String rice(String price, String qty, String source) {
+        return """
+                {"ingredientId": "rice", "store": "palengke", "pricePhp": %s, "per": {"qty": %s, "unit": "kg"},
+                 "source": "%s", "sourceUrl": "https://www.da.gov.ph/a.pdf", "observedOn": "2026-11-21"}
+                """.formatted(price, qty, source);
+    }
+
+    @Test
+    void aNumberNoPriceBookCanHoldIsRejectedNotThrown() {
+        assertRejected(raw(rice("1e999", "1", "DA")), "pricePhp must be a number.");
+        assertRejected(raw(rice("52", "1e999", "DA")), "per.qty must be a number.");
+        assertRejected(raw(rice("1e300", "1", "DA")), "rice comes to a unit price the price book cannot hold.");
+        assertRejected(raw(rice("52", "1e-300", "DA")), "rice comes to a unit price the price book cannot hold.");
+        assertRejected(raw(rice("52", "1e300", "DA")), "rice comes to a unit price the price book cannot hold.");
+    }
+
+    @Test
+    void textPostgresCannotStoreIsReplacedNotThrown() {
+        Observation nul = raw(rice("52", "1", "DA\\u0000 \\ud800 \\ud83c\\udf5a"));
+        assertEquals(Status.ACCEPTED, nul.status(), nul.reason());
+        assertEquals("DA\uFFFD \uFFFD \uD83C\uDF5A", nul.source());
+        assertTrue(!nul.raw().contains("\\u0000"), nul.raw());
+
+        Observation rejected = raw("{\"ingredientId\": \"ri\\u0000ce\", \"k\\u0000\": [\"\\u0000\"]}");
+        assertEquals("ri\uFFFDce", rejected.ingredientId());
+        assertTrue(!rejected.raw().contains("\\u0000"), rejected.raw());
     }
 }

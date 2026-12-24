@@ -66,6 +66,11 @@ public final class TestDatabase implements AutoCloseable {
         }
     }
 
+    /** The JDBC URL of this database, as the server would be given it. */
+    public String url() {
+        return withDatabase(adminUrl, name);
+    }
+
     public DataSource dataSource() {
         return dataSource;
     }

@@ -41,3 +41,5 @@ nb-configuration.xml
 .certs/
 # USDA downloads and the index built from them
 /tools/usda/data/
+# Local price reports (README.md, Run it on your own machine)
+/price-reports/

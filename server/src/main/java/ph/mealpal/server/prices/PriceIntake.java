@@ -35,7 +35,9 @@ public final class PriceIntake {
     /** A first price beyond this factor from the bank's estimate is held: usually a unit mix-up. */
     static final BigDecimal FIRST_SEEN_BAND = new BigDecimal("3");
 
+    /** The price book keeps a unit price as numeric(14, 6): above zero, and below this. */
     private static final int SCALE = 6;
+    private static final BigDecimal TOO_BIG = BigDecimal.valueOf(100_000_000);
     private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
     private static final Set<String> UNITS = Set.of("kg", "g", "l", "ml", "pc");
 
@@ -104,6 +106,9 @@ public final class PriceIntake {
             throw new Rejected("per.unit must be kg, g, l, ml or pc.");
         }
         BigDecimal unitPrice = unitPrice(ingredient, price, perQty, perUnit);
+        if (unitPrice.signum() == 0 || unitPrice.compareTo(TOO_BIG) >= 0) {
+            throw new Rejected(ingredientId + " comes to a unit price the price book cannot hold.");
+        }
 
         String source = text(line, "source");
         String sourceUrl = text(line, "sourceUrl");
@@ -141,9 +146,9 @@ public final class PriceIntake {
     }
 
     /**
-     * The price of one bank unit. Weight converts to anything: to g directly, and to ml or pc through
-     * the bank's grams per unit (the density, or the USDA piece weight). Volume converts only to ml and
-     * a count only to pc.
+     * The price of one bank unit. Weight converts to g directly and to ml through the bank's grams per
+     * unit, the density. Volume converts only to ml and a count only to pc. Weight never converts to pc:
+     * the bank's piece weight is what is eaten, without the cob or the peel a person pays for.
      */
     private static BigDecimal unitPrice(Ingredient ingredient, BigDecimal price, BigDecimal qty, String unit)
             throws Rejected {
@@ -151,11 +156,12 @@ public final class PriceIntake {
         switch (unit) {
             case "kg", "g" -> {
                 BigDecimal grams = unit.equals("kg") ? qty.multiply(THOUSAND) : qty;
-                BigDecimal perGram = price;
-                if (bankUnit != Ingredient.Unit.G) {
-                    perGram = price.multiply(ingredient.gramsPerUnit());
+                if (bankUnit == Ingredient.Unit.G) {
+                    return price.divide(grams, SCALE, RoundingMode.HALF_UP);
                 }
-                return perGram.divide(grams, SCALE, RoundingMode.HALF_UP);
+                if (bankUnit == Ingredient.Unit.ML) {
+                    return price.multiply(ingredient.gramsPerUnit()).divide(grams, SCALE, RoundingMode.HALF_UP);
+                }
             }
             case "l", "ml" -> {
                 if (bankUnit == Ingredient.Unit.ML) {
@@ -221,10 +227,7 @@ public final class PriceIntake {
         if (value == null || value.isNull()) {
             throw new Rejected(name + " is required.");
         }
-        if (!value.isNumber()) {
-            throw new Rejected(name + " must be a number.");
-        }
-        BigDecimal number = value.decimalValue();
+        BigDecimal number = number(value, name);
         if (number.signum() <= 0) {
             throw new Rejected(name + " must be above zero.");
         }
@@ -236,8 +239,13 @@ public final class PriceIntake {
         if (value == null || value.isNull()) {
             return null;
         }
-        if (!value.isNumber()) {
-            throw new Rejected(field + " must be a number.");
+        return number(value, field);
+    }
+
+    /** The value as written. One too big for a double (1e999) reads as infinity, which is no number. */
+    private static BigDecimal number(JsonNode value, String name) throws Rejected {
+        if (!value.isNumber() || Double.isInfinite(value.doubleValue()) && value.isFloatingPointNumber()) {
+            throw new Rejected(name + " must be a number.");
         }
         return value.decimalValue();
     }
