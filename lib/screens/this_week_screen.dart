@@ -1,9 +1,11 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../design_system/design_system.dart';
 import '../mealpal_ph.dart';
 import '../state/plan_draft.dart';
+import '../state/saved_weeks_controller.dart';
 import '../state/week_plan_controller.dart';
 import '../widgets/widgets.dart';
 
@@ -12,6 +14,10 @@ import '../widgets/widgets.dart';
 /// the grocery list. It draws whatever [controller] holds: the building
 /// card while the plan builds, the failed card with Try again when it
 /// fails, and the week when it is ready. A swap keeps the week on screen.
+///
+/// With [saved] it can keep the week, and with [savedAt] it shows one that
+/// was kept: by its day, without dates, and with the numbers it was planned
+/// for in place of the draft's.
 class ThisWeekScreen extends StatefulWidget {
   const ThisWeekScreen({
     super.key,
@@ -20,6 +26,9 @@ class ThisWeekScreen extends StatefulWidget {
     required this.onGrocery,
     this.onBack,
     this.weekStart,
+    this.saved,
+    this.onSave,
+    this.savedAt,
   });
 
   final PlanDraft draft;
@@ -31,6 +40,16 @@ class ThisWeekScreen extends StatefulWidget {
 
   /// The Monday the strip's dates count from; defaults to this week.
   final DateTime? weekStart;
+
+  /// Which weeks are kept; null in a build without accounts, which offers no
+  /// save.
+  final SavedWeeksController? saved;
+
+  /// Keeps the plan with this id, after signing in where that is needed.
+  final ValueChanged<String>? onSave;
+
+  /// When this week was saved, for one opened from Your weeks.
+  final DateTime? savedAt;
 
   @override
   State<ThisWeekScreen> createState() => _ThisWeekScreenState();
@@ -49,58 +68,58 @@ class _ThisWeekScreenState extends State<ThisWeekScreen> {
   Widget build(BuildContext context) {
     final c = context.mp;
     final monday = _monday;
+    final savedAt = widget.savedAt;
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.draft, widget.controller]),
+      listenable: Listenable.merge([
+        widget.draft,
+        widget.controller,
+        widget.saved,
+      ]),
       builder: (context, _) {
         final plan = widget.controller;
         final week = plan.week;
         final ready = plan.status == PlanStatus.ready && week != null;
         final swapping = plan.swapping;
-        final target = formatThousands(widget.draft.brief.targetKcal);
-        final budget = formatPeso(widget.draft.weeklyBudgetPhp, decimals: 0);
+        final brief = savedAt == null
+            ? widget.draft.brief
+            : plan.brief ?? widget.draft.brief;
+        final capped = savedAt == null
+            ? widget.draft.targetCappedForPlanner
+            : brief.targetKcal >= PlanDraft.plannerMaxKcal;
+        final target = formatThousands(brief.targetKcal);
+        final budget = formatPeso(brief.budgetPhp, decimals: 0);
         final day = ready ? week[_day.clamp(0, week.length - 1)] : null;
         return MpPage(
           content: [
             if (widget.onBack != null) ...[
-              MpBackHeader(label: 'STORES', onBack: widget.onBack!),
+              MpBackHeader(
+                label: savedAt == null ? 'STORES' : 'YOUR WEEKS',
+                onBack: widget.onBack!,
+              ),
               const SizedBox(height: 9),
             ],
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            Semantics(
+              header: true,
+              child: Text(
+                savedAt == null ? 'This week' : 'Saved week',
+                style: MpTypography.h1().copyWith(color: c.ink, height: 1.05),
+              ),
+            ),
+            const SizedBox(height: 11),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          'This week',
-                          style: MpTypography.h1().copyWith(
-                            color: c.ink,
-                            height: 1.05,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 11),
-                      Wrap(
-                        spacing: 7,
-                        runSpacing: 7,
-                        children: [
-                          MpPill(
-                            label: widget.draft.targetCappedForPlanner
-                                ? '$target kcal/day (planner max)'
-                                : '$target kcal/day',
-                            accent: MpAccent.annatto,
-                          ),
-                          MpPill(label: '≤ $budget', accent: MpAccent.green),
-                        ],
-                      ),
-                    ],
-                  ),
+                MpPill(
+                  label: capped
+                      ? '$target kcal/day (planner max)'
+                      : '$target kcal/day',
+                  accent: MpAccent.annatto,
                 ),
+                MpPill(label: '≤ $budget', accent: MpAccent.green),
               ],
             ),
+            if (ready) ..._saving(plan),
             const SizedBox(height: 20),
             if (day == null)
               _PlanStateCard(
@@ -114,10 +133,12 @@ class _ThisWeekScreenState extends State<ThisWeekScreen> {
             else ...[
               MpDayStrip(
                 days: [for (final d in week!) d.weekday],
-                dayNumbers: [
-                  for (var i = 0; i < week.length; i++)
-                    monday.add(Duration(days: i)).day,
-                ],
+                dayNumbers: savedAt == null
+                    ? [
+                        for (var i = 0; i < week.length; i++)
+                          monday.add(Duration(days: i)).day,
+                      ]
+                    : null,
                 selected: _day,
                 onSelect: (i) => setState(() => _day = i),
               ),
@@ -144,11 +165,11 @@ class _ThisWeekScreenState extends State<ThisWeekScreen> {
               ),
               const SizedBox(height: 14),
               if (plan.notice != null) ...[
-                _Notice(plan.notice!),
+                MpNotice(plan.notice!),
                 const SizedBox(height: MpSpacing.cardGap),
               ],
               if (swapping != null && swapping.$1 != day.weekday) ...[
-                _Notice(
+                MpNotice(
                   "Swapping ${swapping.$1.label}'s "
                   '${swapping.$2.label.toLowerCase()}. Swaps on other meals '
                   'wait until it is done.',
@@ -163,11 +184,9 @@ class _ThisWeekScreenState extends State<ThisWeekScreen> {
                   swapping: swapping == (day.weekday, meal.slot),
                   // The card in flight keeps a live button so keyboard focus
                   // stays on it; the controller ignores a second swap.
-                  onSwap:
-                      swapping != null &&
-                          swapping != (day.weekday, meal.slot)
-                      ? null
-                      : () => plan.swap(day.weekday, meal.slot),
+                  onSwap: plan.canSwap || swapping == (day.weekday, meal.slot)
+                      ? () => plan.swap(day.weekday, meal.slot)
+                      : null,
                 ),
               ],
             ],
@@ -178,6 +197,46 @@ class _ThisWeekScreenState extends State<ThisWeekScreen> {
         );
       },
     );
+  }
+
+  /// The control that keeps this week, and under it why it could not be.
+  List<Widget> _saving(WeekPlanController plan) {
+    final saved = widget.saved;
+    final id = plan.planId;
+    if (saved == null || id == null) return const [];
+    final savedAt = widget.savedAt;
+    final state = saved.stateOf(id);
+    final failure = saved.saveFailureOf(id);
+    // A kept week is saved again after a swap by itself, so it stays Saved.
+    final canSave = state == SaveState.unsaved && plan.swapping == null;
+    final day = savedAt == null
+        ? null
+        : formatDay(savedAt.toLocal(), now: clock.now());
+    return [
+      const SizedBox(height: MpSpacing.xs),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: Semantics(
+          liveRegion: true,
+          child: MpPillButton(
+            label: switch (state) {
+              SaveState.unsaved => 'Save week',
+              SaveState.saving => 'Saving',
+              SaveState.saved => day == null ? 'Saved' : 'Saved $day',
+            },
+            icon: state == SaveState.saved
+                ? LucideIcons.bookmarkCheck
+                : LucideIcons.bookmark,
+            accent: MpAccent.annatto,
+            onTap: canSave ? () => widget.onSave?.call(id) : null,
+          ),
+        ),
+      ),
+      if (failure != null) ...[
+        const SizedBox(height: MpSpacing.xs),
+        MpNotice(failure, icon: LucideIcons.triangleAlert),
+      ],
+    ];
   }
 }
 
@@ -233,7 +292,9 @@ class _PlanStateCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  failed ? "We couldn't build your week." : 'Building your week',
+                  failed
+                      ? "We couldn't build your week."
+                      : 'Building your week',
                   style: MpTypography.rowTitle().copyWith(color: c.ink),
                 ),
                 const SizedBox(height: 6),
@@ -267,37 +328,6 @@ class _PlanStateCard extends StatelessWidget {
               onPressed: onBack,
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// A line above the meals: why a swap changed nothing or did not go through.
-class _Notice extends StatelessWidget {
-  const _Notice(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.mp;
-    return Semantics(
-      liveRegion: true,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Icon(LucideIcons.info, size: 16, color: c.annattoDeep),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: MpTypography.body().copyWith(color: c.ink),
-            ),
-          ),
         ],
       ),
     );

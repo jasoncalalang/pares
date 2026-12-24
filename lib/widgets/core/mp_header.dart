@@ -31,8 +31,8 @@ class MpProgressSegments extends StatelessWidget {
                   child: i < step - 1
                       ? SizedBox.expand(child: ColoredBox(color: c.annatto))
                       : i == step - 1
-                          ? const _SegmentFill()
-                          : null,
+                      ? const _SegmentFill()
+                      : null,
                 ),
               ),
             ),
@@ -76,20 +76,22 @@ class _SegmentFill extends StatelessWidget {
 class MpWordmark extends StatelessWidget {
   const MpWordmark({super.key});
 
-  @override
-  Widget build(BuildContext context) {
-    final c = context.mp;
+  static TextSpan _span(MpColors c) {
     final style = MpTypography.wordmark().copyWith(color: c.ink);
-    return Text.rich(
-      TextSpan(
-        style: style,
-        children: [
-          const TextSpan(text: 'MealPal '),
-          TextSpan(text: 'PH', style: style.copyWith(color: c.annatto)),
-        ],
-      ),
+    return TextSpan(
+      style: style,
+      children: [
+        const TextSpan(text: 'MealPal '),
+        TextSpan(
+          text: 'PH',
+          style: style.copyWith(color: c.annatto),
+        ),
+      ],
     );
   }
+
+  @override
+  Widget build(BuildContext context) => Text.rich(_span(context.mp));
 }
 
 /// Eyebrow "STEP n OF m" on the left, wordmark on the right. The eyebrow
@@ -101,48 +103,11 @@ class MpStepHeader extends StatelessWidget {
   final int of;
   final VoidCallback? onBack;
 
+  // The progress segments above say "Step n of m" to a screen reader, so the
+  // eyebrow is not read a second time.
   @override
-  Widget build(BuildContext context) {
-    final c = context.mp;
-    // The progress segments above say "Step n of m" to a screen reader, so
-    // this text is not read a second time.
-    final eyebrow = ExcludeSemantics(
-      child: Text(
-        'STEP $step OF $of',
-        style: MpTypography.eyebrow().copyWith(color: c.annatto),
-      ),
-    );
-    return _TapBand(
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Flexible(
-            child: onBack == null
-                ? eyebrow
-                : MpPress(
-                    onTap: onBack,
-                    semanticLabel: 'Back',
-                    child: _TapBand(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.arrowLeft,
-                            size: 16,
-                            color: c.annatto,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(child: eyebrow),
-                        ],
-                      ),
-                    ),
-                  ),
-          ),
-          const MpWordmark(),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      _HeaderBand(label: 'STEP $step OF $of', spoken: 'Back', onBack: onBack);
 }
 
 /// Holds [child] in a band at least [MpSize.tap] tall, centred on its left,
@@ -174,42 +139,99 @@ class MpBackHeader extends StatelessWidget {
   final String label;
   final VoidCallback onBack;
 
+  // "Back to this week": the visible label alone names no action.
+  @override
+  Widget build(BuildContext context) => _HeaderBand(
+    label: label,
+    spoken: 'Back to ${label.toLowerCase()}',
+    letterSpacing: 12 * 0.10,
+    onBack: onBack,
+  );
+}
+
+/// The way back on the left and the wordmark on the right, on one line. When
+/// large text leaves no room for both, the wordmark steps aside and the label
+/// shrinks to fit, so that no word breaks.
+class _HeaderBand extends StatelessWidget {
+  const _HeaderBand({
+    required this.label,
+    required this.spoken,
+    required this.onBack,
+    this.letterSpacing,
+  });
+
+  final String label;
+
+  /// What the way back is called; the visible label is never read.
+  final String spoken;
+  final VoidCallback? onBack;
+  final double? letterSpacing;
+
+  static const double _arrow = 16;
+  static const double _arrowGap = 6;
+
   @override
   Widget build(BuildContext context) {
     final c = context.mp;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Flexible(
-          child: MpPress(
+    final style = MpTypography.eyebrow().copyWith(
+      color: c.annatto,
+      letterSpacing: letterSpacing,
+    );
+    final eyebrow = ExcludeSemantics(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(label, style: style),
+      ),
+    );
+    final way = onBack == null
+        ? eyebrow
+        : MpPress(
             onTap: onBack,
-            // "Back to this week": the visible label alone names no action.
-            semanticLabel: 'Back to ${label.toLowerCase()}',
-            child: ExcludeSemantics(
-              child: _TapBand(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(LucideIcons.arrowLeft, size: 16, color: c.annatto),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        label,
-                        style: MpTypography.eyebrow().copyWith(
-                          color: c.annatto,
-                          letterSpacing: 12 * 0.10,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+            semanticLabel: spoken,
+            child: _TapBand(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(LucideIcons.arrowLeft, size: _arrow, color: c.annatto),
+                  const SizedBox(width: _arrowGap),
+                  Flexible(child: eyebrow),
+                ],
               ),
             ),
+          );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final needs =
+            (onBack == null ? 0 : _arrow + _arrowGap) +
+            _widthOf(context, TextSpan(text: label, style: style)) +
+            MpSpacing.md +
+            _widthOf(context, MpWordmark._span(c));
+        return _TapBand(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(child: way),
+              if (needs <= box.maxWidth) const MpWordmark(),
+            ],
           ),
-        ),
-        const MpWordmark(),
-      ],
+        );
+      },
     );
+  }
+
+  static double _widthOf(BuildContext context, TextSpan span) {
+    final painter = TextPainter(
+      text: TextSpan(
+        style: DefaultTextStyle.of(context).style,
+        children: [span],
+      ),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 }
 

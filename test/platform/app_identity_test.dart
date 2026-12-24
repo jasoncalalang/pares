@@ -42,4 +42,30 @@ void main() {
       }
     });
   });
+
+  group('the sign-in kept on the phone', () {
+    test('is not in an Android backup, which another phone could restore but '
+        'not decrypt', () {
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains('android:allowBackup="false"'));
+    });
+
+    test('can use the iOS keychain in every build of the app', () {
+      final entitlements =
+          File('ios/Runner/Runner.entitlements').readAsStringSync();
+      expect(
+        RegExp(r'<key>keychain-access-groups</key>\s*<array/>')
+            .hasMatch(entitlements),
+        isTrue,
+      );
+      final project =
+          File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+      expect(
+        'CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;'
+            .allMatches(project),
+        hasLength('INFOPLIST_FILE = Runner/Info.plist;'.allMatches(project).length),
+      );
+    });
+  });
 }

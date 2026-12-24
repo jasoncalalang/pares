@@ -99,10 +99,13 @@ enum PlannerErrorKind {
   /// 401: the app key is missing or wrong.
   unauthorized,
 
+  /// 401 that names the sign-in: it has expired or its account is gone.
+  signedOut,
+
   /// 404: the server does not know this plan.
   notFound,
 
-  /// 409: the plan is busy, or has no week to swap yet.
+  /// 409: the plan is busy, or has no week to swap or save.
   busy,
 
   /// 503 and other 5xx.
