@@ -109,6 +109,8 @@ void main() {
       ),
       findsOneWidget,
     );
+    // Said once: the card has no other heading for it.
+    expect(find.textContaining('load your weeks'), findsOneWidget);
     fakes.weeks.lists.add([_summary('p1', day)]);
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
@@ -146,6 +148,51 @@ void main() {
       findsOneWidget,
     );
     handle.dispose();
+  });
+
+  testWidgets('why a week did not open stands where it was tapped', (
+    tester,
+  ) async {
+    await pump(tester);
+    fakes.weeks.lists.add([
+      for (var i = 0; i < 8; i++)
+        _summary('p$i', DateTime(now.year, 3, 27 - i, 9)),
+    ]);
+    await show(tester);
+    final seventh = find.text('Saved 21 Mar');
+    final open = find.descendant(
+      of: find.ancestor(of: seventh, matching: find.byType(MpCard)),
+      matching: find.text('Open week'),
+    );
+    await tester.scrollUntilVisible(open, 200);
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    fakes.weeks.reads.add(refusal(PlannerErrorKind.network));
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.ancestor(of: seventh, matching: find.byType(MpCard)),
+        matching: find.textContaining('Could not open that week.'),
+      ),
+      findsOneWidget,
+    );
+
+    fakes.weeks.reads.add(refusal(PlannerErrorKind.notFound));
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(seventh, findsNothing);
+    final gone = tester.getRect(find.text('That week is no longer saved.'));
+    expect(
+      gone.top,
+      greaterThan(tester.getRect(find.text('Saved 22 Mar')).top),
+    );
+    expect(
+      gone.bottom,
+      lessThan(tester.getRect(find.text('Saved 20 Mar')).top),
+    );
+    expect(gone.top, greaterThan(0));
+    expect(gone.bottom, lessThan(844));
   });
 
   testWidgets('removes a week only after a yes', (tester) async {

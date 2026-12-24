@@ -1,24 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../design_system/design_system.dart';
 import 'mp_cta.dart';
 import 'mp_notice.dart';
+import 'mp_press.dart';
 
 /// Opens a bottom sheet in the brand's shape and motion, one phone wide like
 /// the page behind it. It closes on the scrim, on Escape and on the system
-/// back gesture. [tall] lets it grow past half the screen: for a form, whose
-/// body is an [MpSheetBody].
+/// back gesture, and by a drag down unless [draggable] is false. [tall] lets
+/// it grow past half the screen: for a form, whose body is an [MpSheetBody].
 Future<T?> showMpSheet<T>(
   BuildContext context, {
   required String barrierLabel,
   required WidgetBuilder builder,
   bool tall = false,
+  bool draggable = true,
 }) {
   final c = context.mp;
   final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: tall,
+    enableDrag: draggable,
     useSafeArea: tall,
     backgroundColor: c.surface,
     barrierColor: c.ink.withValues(alpha: 0.34),
@@ -38,43 +42,110 @@ Future<T?> showMpSheet<T>(
 }
 
 /// A tall sheet's content: a heading, then [children], above the keyboard and
-/// scrolling as a whole when it does not fit.
+/// scrolling when it does not fit. With [onClose] it carries a close button
+/// that never scrolls away: with the keyboard up a form fills the screen, and
+/// no scrim is left to tap.
 class MpSheetBody extends StatelessWidget {
-  const MpSheetBody({super.key, required this.title, required this.children});
+  const MpSheetBody({
+    super.key,
+    required this.title,
+    required this.children,
+    this.onClose,
+  });
 
   final String title;
   final List<Widget> children;
+  final VoidCallback? onClose;
+
+  /// From this text size the heading scrolls with the rest: beside the close
+  /// button it would take the room the form needs.
+  static const double _largeText = 1.5;
 
   @override
   Widget build(BuildContext context) {
+    final onClose = this.onClose;
+    final heading = Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: MpTypography.sheetTitle().copyWith(color: context.mp.ink),
+      ),
+    );
+    final beside =
+        onClose != null &&
+        MediaQuery.textScalerOf(context).scale(1) < _largeText;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(
-            MpSpacing.gutter,
-            MpSpacing.gutter,
-            MpSpacing.gutter,
-            MpSpacing.xxl + MpSpacing.xs,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  style: MpTypography.sheetTitle().copyWith(
-                    color: context.mp.ink,
-                  ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (onClose != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  MpSpacing.gutter,
+                  MpSpacing.lg,
+                  MpSpacing.gutter,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(child: beside ? heading : const SizedBox()),
+                    const SizedBox(width: MpSpacing.md),
+                    _Close(onClose),
+                  ],
                 ),
               ),
-              const SizedBox(height: MpSpacing.sm),
-              ...children,
-            ],
-          ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  MpSpacing.gutter,
+                  onClose == null ? MpSpacing.gutter : MpSpacing.xs,
+                  MpSpacing.gutter,
+                  MpSpacing.xxl + MpSpacing.xs,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!beside) ...[
+                      heading,
+                      const SizedBox(height: MpSpacing.sm),
+                    ],
+                    ...children,
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _Close extends StatelessWidget {
+  const _Close(this.onTap);
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mp;
+    return MpPress(
+      onTap: onTap,
+      semanticLabel: 'Close',
+      focusRadius: MpRadius.swap,
+      child: Container(
+        width: MpSize.tap,
+        height: MpSize.tap,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c.paper,
+          borderRadius: BorderRadius.circular(MpRadius.swap),
+          border: Border.all(color: c.outline),
+        ),
+        child: Icon(LucideIcons.x, size: 18, color: c.muted),
       ),
     );
   }
@@ -82,7 +153,8 @@ class MpSheetBody extends StatelessWidget {
 
 /// Asks before something that cannot be undone, then does it: [run] returns
 /// why it failed, which the sheet shows with the choice still open, or null
-/// when it is done, which closes the sheet.
+/// when it is done, which closes the sheet. While it runs the sheet stays:
+/// closing it would read as having called it off.
 Future<void> showMpConfirm(
   BuildContext context, {
   required String title,
@@ -96,6 +168,8 @@ Future<void> showMpConfirm(
   context,
   barrierLabel: keep,
   tall: true,
+  // A drag closes the sheet without asking [PopScope].
+  draggable: false,
   builder: (_) => _Confirm(
     title: title,
     body: body,
@@ -156,31 +230,34 @@ class _ConfirmState extends State<_Confirm> {
 
   @override
   Widget build(BuildContext context) {
-    return MpSheetBody(
-      title: widget.title,
-      children: [
-        Text(
-          widget.body,
-          style: MpTypography.body().copyWith(color: context.mp.muted),
-        ),
-        if (_failure != null) ...[
-          const SizedBox(height: MpSpacing.md),
-          MpNotice(_failure!),
+    return PopScope(
+      canPop: !_running,
+      child: MpSheetBody(
+        title: widget.title,
+        children: [
+          Text(
+            widget.body,
+            style: MpTypography.body().copyWith(color: context.mp.muted),
+          ),
+          if (_failure != null) ...[
+            const SizedBox(height: MpSpacing.md),
+            MpNotice(_failure!),
+          ],
+          const SizedBox(height: MpSpacing.xl),
+          MpCta(
+            label: _running ? widget.confirming : widget.confirm,
+            icon: widget.icon,
+            iconLeading: true,
+            onPressed: _running ? null : _run,
+          ),
+          const SizedBox(height: MpSpacing.tileGap),
+          MpSecondaryButton(
+            label: widget.keep,
+            autofocus: true,
+            onPressed: _running ? null : () => Navigator.of(context).pop(),
+          ),
         ],
-        const SizedBox(height: MpSpacing.xl),
-        MpCta(
-          label: _running ? widget.confirming : widget.confirm,
-          icon: widget.icon,
-          iconLeading: true,
-          onPressed: _running ? null : _run,
-        ),
-        const SizedBox(height: MpSpacing.tileGap),
-        MpSecondaryButton(
-          label: widget.keep,
-          autofocus: true,
-          onPressed: () => Navigator.of(context).pop(),
-        ),
-      ],
+      ),
     );
   }
 }

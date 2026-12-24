@@ -250,6 +250,56 @@ void main() {
     expect(find.text('open'), findsOneWidget);
   });
 
+  testWidgets('opened again while a code is checked, it closes once that check '
+      'signs the person in', (tester) async {
+    await pump(tester);
+    await send(tester);
+    final checking = Completer<AuthSession>();
+    auth.verifies.add(checking.future);
+    await tester.enterText(field, '12345678');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(MpCta, 'Sign in'));
+    await tester.pump();
+    await tester.tapAt(const Offset(195, 20));
+    await tester.pumpAndSettle();
+    await open(tester);
+    expect(find.text('Check your email'), findsOneWidget);
+    checking.complete(session(1));
+    await tester.pumpAndSettle();
+    expect(find.text('Check your email'), findsNothing);
+    expect(result, isTrue);
+  });
+
+  testWidgets('both steps can be closed from the sheet itself, with a status '
+      'bar and the keyboard up', (tester) async {
+    final handle = tester.ensureSemantics();
+    await pump(tester);
+    tester.view.padding = const FakeViewPadding(top: 47);
+    tester.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    final close = find.bySemanticsLabel('Close');
+
+    Future<void> closes() async {
+      expect(tester.getSize(close).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(result, isFalse);
+      expect(field, findsNothing);
+    }
+
+    await closes();
+    await open(tester);
+    await send(tester);
+    // Scrolled to the last button, the way out is still there.
+    await tester.ensureVisible(find.text('Use a different email'));
+    await tester.pumpAndSettle();
+    await closes();
+    handle.dispose();
+  });
+
   testWidgets('the keyboard never covers the field', (tester) async {
     await pump(tester);
     tester.view.viewInsets = const FakeViewPadding(bottom: 336);

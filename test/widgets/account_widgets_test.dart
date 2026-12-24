@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mealpal_ph/design_system/design_system.dart';
@@ -162,6 +165,129 @@ void main() {
       );
       handle.dispose();
     });
+  });
+
+  testWidgets('a control disabled by its own action keeps the focus until the '
+      'person moves on', (tester) async {
+    var saving = false;
+    var backs = 0;
+    var saves = 0;
+    late StateSetter set;
+    await tester.pumpWidget(
+      host(
+        StatefulBuilder(
+          builder: (context, setState) {
+            set = setState;
+            return Column(
+              children: [
+                MpSecondaryButton(label: 'Back', onPressed: () => backs++),
+                MpSecondaryButton(
+                  label: 'Save',
+                  onPressed: saving
+                      ? null
+                      : () => setState(() {
+                          saves++;
+                          saving = true;
+                        }),
+                ),
+                MpSecondaryButton(label: 'Next', onPressed: () {}),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    bool focused(String label) =>
+        Focus.of(tester.element(find.text(label))).hasPrimaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(saves, 1);
+    expect(focused('Save'), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect((saves, backs), (1, 0));
+
+    set(() => saving = false);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(saves, 2);
+
+    // Once left, a disabled control is passed over as before.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(focused('Next'), isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(focused('Back'), isTrue);
+  });
+
+  testWidgets('once it runs, a confirmed choice cannot be taken back or closed '
+      'until it has answered', (tester) async {
+    await phone(tester);
+    var answer = Completer<String?>();
+    await tester.pumpWidget(
+      host(
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showMpConfirm(
+              context,
+              title: 'Remove this week?',
+              body: 'It cannot be brought back.',
+              confirm: 'Remove week',
+              confirming: 'Removing the week',
+              keep: 'Keep it',
+              icon: LucideIcons.trash2,
+              run: () => answer.future,
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove week'));
+    await tester.pumpAndSettle();
+
+    Future<void> tryToLeave() async {
+      await tester.tap(find.text('Keep it'));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(195, 20));
+      await tester.pumpAndSettle();
+      await tester.fling(
+        find.text('Remove this week?'),
+        const Offset(0, 500),
+        2000,
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    await tryToLeave();
+    expect(find.text('Removing the week'), findsOneWidget);
+    answer.complete('It did not work.');
+    await tester.pumpAndSettle();
+    expect(find.text('It did not work.'), findsOneWidget);
+    answer = Completer<String?>();
+    await tester.tap(find.text('Remove week'));
+    await tester.pumpAndSettle();
+    answer.complete(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove this week?'), findsNothing);
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep it'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove this week?'), findsNothing);
   });
 
   testWidgets('a day strip without dates reads and shows only the days', (

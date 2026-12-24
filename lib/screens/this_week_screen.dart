@@ -208,7 +208,9 @@ class _ThisWeekScreenState extends State<ThisWeekScreen> {
     final state = saved.stateOf(id);
     final failure = saved.saveFailureOf(id);
     // A kept week is saved again after a swap by itself, so it stays Saved.
-    final canSave = state == SaveState.unsaved && plan.swapping == null;
+    // The server saves a week from its plan, so without one it cannot.
+    final canSave =
+        state == SaveState.unsaved && plan.swapping == null && !plan.isGone;
     final day = savedAt == null
         ? null
         : formatDay(savedAt.toLocal(), now: clock.now());

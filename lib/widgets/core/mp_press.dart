@@ -6,7 +6,9 @@ import '../../design_system/design_system.dart';
 /// [MpMotion.pressScale] while the finger is down. Declares itself a button
 /// to assistive tech (pass [semanticLabel] when the child has no text), is
 /// focusable and activates on Enter or Space, and paints a 2px annatto ring
-/// round itself while it holds keyboard focus. A null [onTap] disables it.
+/// round itself while it holds keyboard focus. A null [onTap] disables it; one
+/// that its own action disabled keeps the focus until the person moves on, so
+/// that the next Enter does not land on a neighbour.
 class MpPress extends StatefulWidget {
   const MpPress({
     super.key,
@@ -93,7 +95,7 @@ class _MpPressState extends State<MpPress> {
       expanded: widget.expanded,
       label: widget.semanticLabel,
       child: FocusableActionDetector(
-        enabled: enabled,
+        enabled: enabled || _focused,
         focusNode: widget.focusNode,
         autofocus: widget.autofocus,
         mouseCursor: enabled ? SystemMouseCursors.click : MouseCursor.defer,
@@ -134,7 +136,8 @@ class _MpPressState extends State<MpPress> {
                   width: MpStroke.focus,
                   // strokeAlign 1 starts the stroke at the edge; each extra
                   // half-width moves it a pixel further out.
-                  strokeAlign: BorderSide.strokeAlignOutside +
+                  strokeAlign:
+                      BorderSide.strokeAlignOutside +
                       2 * widget.focusGap / MpStroke.focus,
                 ),
               ),

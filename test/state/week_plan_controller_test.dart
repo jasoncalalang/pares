@@ -257,7 +257,6 @@ void main() {
     });
   });
 
-
   test('a rejected brief shows plain words, no field names, and no retry', () {
     fakeAsync((async) {
       planner.startReplies.add(
@@ -582,7 +581,6 @@ void main() {
       });
     });
 
-
     test('a 404 on a swap fails the plan so Try again appears', () {
       fakeAsync((async) {
         planner.startReplies.add(ready());
@@ -803,10 +801,7 @@ void main() {
           ..open(savedWeek('p1'));
         async.flushMicrotasks();
         expect(c.canSwap, isFalse);
-        expect(
-          c.notice,
-          'The planner is still finishing a swap in this week.',
-        );
+        expect(c.notice, 'The planner is still finishing a swap in this week.');
         async.elapse(two);
         expect(c.week!.first.meals[1].id, 'another-dish');
         expect(c.notice, isNull);
@@ -877,6 +872,61 @@ void main() {
         expect(c.notice, closed);
         c.dispose();
       });
+    });
+
+    test('opened again while its swap runs, it keeps the swap, and the week '
+        'whatever comes of it', () {
+      fakeAsync((async) {
+        for (final (reply, dish, notice) in [
+          (ready(week: other()), 'another-dish', null),
+          (err(PlannerErrorKind.notFound), 'tinola', closed),
+        ]) {
+          final changed = <String>[];
+          final answer = Completer<Object>();
+          planner.startReplies.add(ready());
+          planner.swapReplies.add(answer.future);
+          final c = WeekPlanController(planner, onWeekChanged: changed.add)
+            ..build(brief());
+          async.flushMicrotasks();
+          c
+            ..swap(Weekday.mon, MealSlot.lunch)
+            ..open(savedWeek('p1'));
+          expect(c.swapping, (Weekday.mon, MealSlot.lunch));
+          expect(planner.fetches, isEmpty);
+          answer.complete(reply);
+          async.flushMicrotasks();
+          expect(c.swapping, isNull);
+          expect(c.status, PlanStatus.ready);
+          expect(c.week!.first.meals[1].id, dish);
+          expect(c.notice, notice);
+          expect(changed, dish == 'another-dish' ? ['p1'] : isEmpty);
+          c.dispose();
+        }
+      });
+    });
+  });
+
+  test('told that its plan is gone it keeps the week, and the same choices '
+      'start a new plan', () {
+    fakeAsync((async) {
+      planner.startReplies
+        ..add(ready())
+        ..add(ready(id: 'p2'));
+      final c = WeekPlanController(planner)..build(brief());
+      async.flushMicrotasks();
+      c.planGone('another');
+      expect(c.canSwap, isTrue);
+      c.planGone('p1');
+      expect(c.canSwap, isFalse);
+      expect(c.isGone, isTrue);
+      expect(c.week, hasLength(7));
+      expect(c.notice, contains('can no longer be changed'));
+      c.build(brief());
+      async.flushMicrotasks();
+      expect(c.planId, 'p2');
+      expect(c.isGone, isFalse);
+      expect(c.canSwap, isTrue);
+      c.dispose();
     });
   });
 

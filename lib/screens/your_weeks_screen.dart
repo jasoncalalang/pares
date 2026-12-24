@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -36,9 +37,11 @@ class YourWeeksScreen extends StatefulWidget {
 }
 
 class _YourWeeksScreenState extends State<YourWeeksScreen> {
-  /// The week being read, and why the last one could not be.
+  /// The week being read.
   String? _opening;
-  String? _openFailure;
+
+  /// The last week that did not open, where it stood in the list, and why.
+  (String planId, int place, String why)? _notOpened;
 
   @override
   void initState() {
@@ -53,13 +56,15 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
     if (_opening != null) return;
     setState(() {
       _opening = planId;
-      _openFailure = null;
+      _notOpened = null;
     });
+    // Before the read: a week that is gone leaves the list.
+    final place = widget.weeks.weeks!.indexWhere((w) => w.planId == planId);
     final (week, failure) = await widget.weeks.open(planId);
     if (!mounted) return;
     setState(() {
       _opening = null;
-      _openFailure = failure;
+      if (failure != null) _notOpened = (planId, place, failure);
     });
     // Gone back, or asked about something else, while it was read.
     if (week != null && (ModalRoute.of(context)?.isCurrent ?? true)) {
@@ -112,8 +117,7 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
           if (failure != null) ...[
             _StateCard(
               icon: LucideIcons.triangleAlert,
-              title: "We couldn't load your weeks.",
-              body: failure,
+              title: failure,
               action: MpSecondaryButton(
                 label: 'Try again',
                 onPressed: widget.weeks.load,
@@ -137,24 +141,7 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
                 onPressed: widget.onStart,
               ),
             ),
-          if (_openFailure != null) ...[
-            MpNotice(_openFailure!),
-            const SizedBox(height: MpSpacing.cardGap),
-          ],
-          if (weeks != null)
-            for (final (i, week) in weeks.indexed) ...[
-              if (i > 0) const SizedBox(height: MpSpacing.cardGap),
-              _WeekCard(
-                key: ValueKey(week.planId),
-                week: week,
-                day: _savedOn(week, weeks),
-                opening: _opening == week.planId,
-                onOpen: _opening == null || _opening == week.planId
-                    ? () => _open(week.planId)
-                    : null,
-                onRemove: (day) => _remove(week, day),
-              ),
-            ],
+          if (weeks != null) ..._cards(weeks),
           const SizedBox(height: MpSpacing.xxl),
           MpSecondaryButton(
             label: 'Sign out',
@@ -166,6 +153,34 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
       );
     },
   );
+
+  List<Widget> _cards(List<SavedWeekSummary> weeks) {
+    final (missed, place, why) = _notOpened ?? (null, 0, '');
+    final cards = <Widget>[
+      for (final week in weeks)
+        _WeekCard(
+          key: ValueKey(week.planId),
+          week: week,
+          day: _savedOn(week, weeks),
+          opening: _opening == week.planId,
+          failure: missed == week.planId ? why : null,
+          onOpen: _opening == null || _opening == week.planId
+              ? () => _open(week.planId)
+              : null,
+          onRemove: (day) => _remove(week, day),
+        ),
+    ];
+    // Gone from the list: say so in its place, where the person is looking.
+    if (missed != null && !weeks.any((w) => w.planId == missed)) {
+      cards.insert(math.min(place, cards.length), MpNotice(why));
+    }
+    return [
+      for (final (i, card) in cards.indexed) ...[
+        if (i > 0 || weeks.isEmpty) const SizedBox(height: MpSpacing.cardGap),
+        card,
+      ],
+    ];
+  }
 
   /// `27 Dec`, with the time when another week was saved that day.
   static String _savedOn(SavedWeekSummary week, List<SavedWeekSummary> all) {
@@ -183,6 +198,7 @@ class _WeekCard extends StatelessWidget {
     required this.week,
     required this.day,
     required this.opening,
+    required this.failure,
     required this.onOpen,
     required this.onRemove,
   });
@@ -190,6 +206,9 @@ class _WeekCard extends StatelessWidget {
   final SavedWeekSummary week;
   final String day;
   final bool opening;
+
+  /// Why it did not open.
+  final String? failure;
   final VoidCallback? onOpen;
   final ValueChanged<String> onRemove;
 
@@ -248,6 +267,10 @@ class _WeekCard extends StatelessWidget {
               ),
             ],
           ),
+          if (failure != null) ...[
+            const SizedBox(height: MpSpacing.xs),
+            MpNotice(failure!, icon: LucideIcons.triangleAlert),
+          ],
         ],
       ),
     );
@@ -257,16 +280,11 @@ class _WeekCard extends StatelessWidget {
 /// What the screen shows in place of weeks: the cause, and the one thing to
 /// do next. Without an [icon] it is still loading.
 class _StateCard extends StatelessWidget {
-  const _StateCard({
-    required this.title,
-    required this.body,
-    this.icon,
-    this.action,
-  });
+  const _StateCard({required this.title, this.body, this.icon, this.action});
 
   final IconData? icon;
   final String title;
-  final String body;
+  final String? body;
   final Widget? action;
 
   @override
@@ -298,8 +316,13 @@ class _StateCard extends StatelessWidget {
                   title,
                   style: MpTypography.rowTitle().copyWith(color: c.ink),
                 ),
-                const SizedBox(height: 6),
-                Text(body, style: MpTypography.body().copyWith(color: c.muted)),
+                if (body != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    body!,
+                    style: MpTypography.body().copyWith(color: c.muted),
+                  ),
+                ],
               ],
             ),
           ),

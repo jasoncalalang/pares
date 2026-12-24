@@ -25,9 +25,10 @@ MealPal PH.
   Exported through `lib/mealpal_ph.dart`.
 - `lib/design_system/`: tokens + theme (pinned by `test/design_system/`).
 - `lib/widgets/<core|forms|data>/`: components; barrel `widgets.dart`.
-- `lib/screens/`: the six screens (Welcome, then the four steps, then the
-  grocery list). Every screen has an on-screen way back: the fade routes
-  have no iOS edge swipe.
+- `lib/screens/`: the six screens of the flow (Welcome, then the four steps,
+  then the grocery list), Your weeks, and the sign-in sheet. A week opened
+  from Your weeks is the This week screen with `savedAt`. Every screen has an
+  on-screen way back: the fade routes have no iOS edge swipe.
 - `lib/src/plan/planner.dart`: the `Planner` interface, `PlanBrief`,
   `PlanSnapshot`, `PlanStatus` and `PlannerException`. `plan_json.dart` reads
   the server's plan record; `http_planner.dart` is the `Planner` over the
@@ -42,7 +43,8 @@ MealPal PH.
 - Prices: the weekly price checker (`server/anthropic/deployments/`) writes
   `prices.json` to the price book; the server's `PriceIntake` checks every line
   and `JdbcPriceBook` keeps it in Supabase Postgres (`server/supabase/migrations/`,
-  schema `pricebook`, not `public`). The agent never touches the database.
+  schema `pricebook`, not `public`). The database is `MEALPAL_DATABASE_URL`,
+  shared with the saved weeks. The agent never touches the database.
   `PriceCheckerFilesTest` keeps the agent, its sandbox, the deployment's
   ingredient list and `mealpal.prices.*` in step. Store tests are tagged
   `postgres` and run in `./gradlew postgresTest` (`MEALPAL_TEST_DATABASE_URL`).
@@ -57,6 +59,29 @@ MealPal PH.
   the catalog, the store tiles or the rule together with that file.
   Everything runs on one machine (owner's choice for now, 2026-12-24: no
   Supabase project yet): `server/README.md`, "Run it on your own machine".
+- Accounts (local only for now; `server/README.md`, "Accounts"): the app signs
+  in with Supabase Auth itself, by an emailed 8-digit code
+  (`lib/src/account/`), and the server only checks the access token
+  (`AccessTokens`) and keeps the weeks (`accounts.saved_weeks`). Planning never
+  needs an account. `accountsFor` in `lib/app.dart` turns them on when
+  `MEALPAL_SERVER_URL`, `MEALPAL_AUTH_URL` (it ends in `/auth/v1`) and
+  `MEALPAL_AUTH_KEY` (the publishable key) are all given; with neither auth
+  value the app is as it was, "coming soon" row included. Google and Apple
+  sign-in wait for the owner's developer accounts.
+- A 401 with `WWW-Authenticate` is about the sign-in
+  (`PlannerErrorKind.signedOut`), one without it about the app key
+  (`unauthorized`). `lib/state/account_controller.dart` refreshes the token
+  once per refusal, one refresh at a time (each refresh token works once), and
+  only a refusal from the sign-in service signs someone out: trouble on the
+  way never does. `phone_session_store.dart` keeps the session on this phone
+  only, and clears what an earlier install left in the iOS keychain.
+- `lib/state/saved_weeks_controller.dart`: only Save week creates a saved
+  week; a kept week is saved again after a swap (`onWeekChanged`). Its calls
+  run one after another, and everything goes when the person changes. Saving
+  sends no body: the server reads the week from the plan. An opened week is
+  never lost: when its plan is gone it stays readable and swaps end. One
+  controller drives a plan: opening a week whose swap still runs shows the
+  controller that runs it (`_open` in `lib/app.dart`).
 - `lib/state/plan_draft.dart`: one `ChangeNotifier` for the whole flow;
   `brief` is what the planner is asked for. `week_plan_controller.dart`
   drives a `Planner`: builds, polls, swaps, retries. The This week screen
@@ -142,12 +167,22 @@ The design is filtered with the antislop rules; keep it that way:
   action: "Compute my target", "Build my plan (n)", "See grocery list".
 - Every control does something real, or it does not exist. A placeholder
   needs a `// TODO(...)` in code AND a visible "coming soon" line in the UI
-  (the GrabMart handoff; the Welcome sign-in buttons).
+  (the GrabMart handoff; the Welcome sign-in buttons of a build without
+  accounts).
 - Data screens carry their states: This week has building/failed, the
   grocery list has an empty state, CTAs disable with a helper line when
   inputs are missing.
+- `MpNotice` is the one line that says why something did not go through; it is
+  a live region. `showMpSheet` opens every bottom sheet, `showMpConfirm` asks
+  before what cannot be undone (once it runs, the sheet stays until it has
+  answered: no "Keep it" while it is being deleted), and
+  `MpTextField`/`MpFieldBox` are the text fields. A form sheet passes
+  `onClose` to `MpSheetBody`: with the keyboard up no scrim is left to tap.
+- Say why something failed where the person tapped (the week's own card), not
+  at the top of a list they have scrolled past.
 - `MpPress` is the only tap primitive: it is keyboard-operable (Enter/Space),
-  paints a 2px annatto focus ring 2px OUTSIDE the control (so it shows on
+  keeps the focus when its own action disables it (else the next Enter lands
+  on a neighbour), paints a 2px annatto focus ring 2px OUTSIDE the control (so it shows on
   an annatto fill or an accent border; don't put one inside a clipping
   parent), announces disabled, and carries `selected` / `expanded` for
   screen readers. Never reach for a bare `GestureDetector` for something
@@ -161,11 +196,14 @@ The design is filtered with the antislop rules; keep it that way:
   in two: numbers and one-word labels shrink to fit, CTAs wrap and grow,
   the store grid shrinks names (to 80%) or drops to one column, a meal card
   drops its thumbnail from 150% so dish names keep their width and shrinks
-  a name (to 60%) only when its longest word still does not fit, dish names
+  a name (to 60%, `MpWholeWords`) only when its longest word still does not
+  fit, a header drops the wordmark when it and the way back do not fit on one
+  line, dish names
   carry no hyphenated compounds (a line breaks after a hyphen), and a
   pinned footer scrolls past half the screen. `large_text_test.dart`
   checks it, meal names at every common step from 1x to 3.1x on 320dp and
-  360dp in the real page frame.
+  360dp in the real page frame; `account_large_text_test.dart` checks the
+  account screens.
 - Contrast is checked, not eyeballed: text 4.5:1, control edges 3:1
   (`outline`), via the antislop contrast script or `contrast()` in tests.
   Dim with the `faint` token, never with opacity.
@@ -266,12 +304,16 @@ server has one) at build time:
   --dart-define=MEALPAL_APP_KEY=<key>
 ```
 
+For accounts, add `--dart-define=MEALPAL_AUTH_URL=http://<this computer>:54321/auth/v1`
+and `--dart-define=MEALPAL_AUTH_KEY=<publishable key>`; `npx supabase start` in
+`server/` runs the sign-in service and a mailbox for the codes.
+
 Android: the main manifest has INTERNET. The app's HTTP goes through dart:io
 sockets, which Android's `usesCleartextTraffic` and iOS App Transport
 Security do not gate, so neither is set. The only guard is `plannerFor` in
 `lib/app.dart`: a release build throws on a server URL that is not https
-(Cloud Run). Debug and profile builds accept an http LAN URL on both
-platforms.
+(Cloud Run), and `accountsFor` does the same for the sign-in service. Debug
+and profile builds accept an http LAN URL on both platforms.
 
 ## Preview
 

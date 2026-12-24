@@ -97,6 +97,78 @@ void main() {
       expect(fakes.weeks.calls, ['save p1 access-1']);
     });
 
+    SavedWeek savedOn(String id, int day) => SavedWeek(
+      planId: id,
+      savedAt: DateTime.utc(2026, 12, day),
+      brief: savedBrief,
+      week: const [],
+    );
+
+    test('puts the week in the list, in its place, once', () async {
+      fakes.weeks.lists.add([savedOn('new', 27), savedOn('old', 20)]);
+      await weeks.load();
+      fakes.weeks.saves.add(savedOn('mid', 24));
+      await weeks.save('mid');
+      expect([for (final w in weeks.weeks!) w.planId], ['new', 'mid', 'old']);
+      fakes.weeks.saves.add(savedOn('mid', 24));
+      await weeks.save('mid');
+      expect([for (final w in weeks.weeks!) w.planId], ['new', 'mid', 'old']);
+    });
+
+    test('before the list has loaded there is none to add to', () async {
+      await weeks.save('p1');
+      expect(weeks.weeks, isNull);
+    });
+
+    test('the last of two saves decides what is said', () async {
+      final first = Completer<Object?>();
+      fakes.weeks.saves
+        ..add(first.future)
+        ..add(savedWeek('p1'));
+      final one = weeks.save('p1');
+      final two = weeks.save('p1');
+      first.complete(refusal(PlannerErrorKind.network));
+      await one;
+      expect(weeks.stateOf('p1'), SaveState.saving);
+      expect(weeks.saveFailureOf('p1'), isNull);
+      await two;
+      expect(weeks.stateOf('p1'), SaveState.saved);
+      expect(weeks.saveFailureOf('p1'), isNull);
+    });
+
+    test('the list does not call a week saved whose last save failed, until '
+        'the saved copy is opened', () async {
+      await weeks.save('p1');
+      fakes.weeks.saves.add(refusal(PlannerErrorKind.network));
+      weeks.weekChanged('p1');
+      await pumpEventQueue();
+      expect(weeks.stateOf('p1'), SaveState.unsaved);
+      fakes.weeks.lists.add([savedWeek('p1')]);
+      await weeks.load();
+      expect(weeks.stateOf('p1'), SaveState.unsaved);
+      expect(weeks.saveFailureOf('p1'), isNotNull);
+      await weeks.open('p1');
+      expect(weeks.stateOf('p1'), SaveState.saved);
+      expect(weeks.saveFailureOf('p1'), isNull);
+    });
+
+    test('a plan that is gone is passed on, and only then', () async {
+      final gone = <String>[];
+      weeks.onPlanGone = gone.add;
+      fakes.weeks.saves
+        ..add(refusal(PlannerErrorKind.network))
+        ..add(refusal(PlannerErrorKind.notFound));
+      await weeks.save('p1');
+      expect(gone, isEmpty);
+      await weeks.save('p1');
+      expect(gone, ['p1']);
+      expect(
+        weeks.saveFailureOf('p1'),
+        'The planner no longer has this week, so it cannot be saved. Go back '
+        'and build it again to save it.',
+      );
+    });
+
     test('a refusal goes back to unsaved and says why', () async {
       for (final (kind, copy) in [
         (
@@ -109,7 +181,8 @@ void main() {
         ),
         (
           PlannerErrorKind.notFound,
-          'The planner no longer has this week, so it cannot be saved.',
+          'The planner no longer has this week, so it cannot be saved. Go '
+              'back and build it again to save it.',
         ),
         (
           PlannerErrorKind.unavailable,

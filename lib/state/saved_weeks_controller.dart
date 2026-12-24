@@ -23,6 +23,9 @@ class SavedWeeksController extends ChangeNotifier {
   final AccountController _account;
   final SavedWeeks _server;
 
+  /// Told a plan's id when a save finds that the planner no longer has it.
+  void Function(String planId)? onPlanGone;
+
   String? _userId;
 
   /// Bumped when the person changes.
@@ -64,9 +67,13 @@ class SavedWeeksController extends ChangeNotifier {
       final weeks = await _inTurn(_server.list);
       if (person != _person) return;
       _weeks = weeks;
+      // A week whose last save failed is there as it was before that.
       _saved
         ..clear()
-        ..addAll([for (final w in weeks) w.planId]);
+        ..addAll([
+          for (final w in weeks)
+            if (!_saveFailures.containsKey(w.planId)) w.planId,
+        ]);
     } on PlannerException catch (e) {
       if (person != _person) return;
       _failure = _copy(e, 'load your weeks');
@@ -82,10 +89,13 @@ class SavedWeeksController extends ChangeNotifier {
     _saving.update(planId, (n) => n + 1, ifAbsent: () => 1);
     notifyListeners();
     String? failure;
+    var gone = false;
     try {
-      await _inTurn((token) => _server.save(token, planId));
+      final week = await _inTurn((token) => _server.save(token, planId));
+      if (person == _person) _list(week);
     } on PlannerException catch (e) {
       failure = _saveCopy(e);
+      gone = e.kind == PlannerErrorKind.notFound;
     }
     if (person != _person) {
       if (failure == null || !_account.wasSignedOut) return;
@@ -94,7 +104,9 @@ class SavedWeeksController extends ChangeNotifier {
       notifyListeners();
       return;
     }
-    if (_saving.update(planId, (n) => n - 1) == 0) _saving.remove(planId);
+    // With another save of this week waiting, that one decides.
+    if (_saving.update(planId, (n) => n - 1) > 0) return;
+    _saving.remove(planId);
     if (failure == null) {
       _saved.add(planId);
     } else {
@@ -102,6 +114,19 @@ class SavedWeeksController extends ChangeNotifier {
       _saveFailures[planId] = failure;
     }
     notifyListeners();
+    if (gone) onPlanGone?.call(planId);
+  }
+
+  /// Puts [week] in the list, when there is one, where its day belongs.
+  void _list(SavedWeek week) {
+    final weeks = _weeks;
+    if (weeks == null) return;
+    final others = [
+      for (final w in weeks)
+        if (w.planId != week.planId) w,
+    ];
+    final older = others.indexWhere((w) => w.savedAt.isBefore(week.savedAt));
+    _weeks = others..insert(older < 0 ? others.length : older, week);
   }
 
   /// Saves a kept week again after a swap; does nothing for any other.
@@ -118,6 +143,7 @@ class SavedWeeksController extends ChangeNotifier {
       final week = await _inTurn((token) => _server.read(token, planId));
       if (person != _person) return (null, null);
       _saved.add(planId);
+      _saveFailures.remove(planId);
       notifyListeners();
       return (week, null);
     } on PlannerException catch (e) {
@@ -209,7 +235,8 @@ class SavedWeeksController extends ChangeNotifier {
     PlannerErrorKind.busy =>
       'This week is still being changed. Save it again in a moment.',
     PlannerErrorKind.notFound =>
-      'The planner no longer has this week, so it cannot be saved.',
+      'The planner no longer has this week, so it cannot be saved. Go back '
+          'and build it again to save it.',
     _ => _copy(e, 'save this week'),
   };
 

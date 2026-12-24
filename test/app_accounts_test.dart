@@ -16,7 +16,7 @@ void main() {
   group('accountsFor', () {
     Accounts? build({
       String server = 'http://192.168.42.202:8090',
-      String url = 'http://192.168.42.202:54321',
+      String url = 'http://192.168.42.202:54321/auth/v1',
       String key = 'sb_publishable_x',
       bool release = false,
     }) => accountsFor(
@@ -38,11 +38,28 @@ void main() {
       expect(() => build(server: ''), throwsArgumentError);
     });
 
+    test('the project address alone is not the sign-in service', () {
+      expect(
+        () => build(url: 'http://192.168.42.202:54321'),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '$e',
+            'message',
+            contains('/auth/v1'),
+          ),
+        ),
+      );
+    });
+
     test('a release build refuses a sign-in service that is not https', () {
       const server = 'https://x.run.app';
       expect(() => build(server: server, release: true), throwsArgumentError);
       expect(
-        build(server: server, url: 'https://x.supabase.co', release: true),
+        build(
+          server: server,
+          url: 'https://x.supabase.co/auth/v1',
+          release: true,
+        ),
         isNotNull,
       );
     });
@@ -285,17 +302,95 @@ void main() {
     );
   });
 
-  testWidgets('someone with nothing saved starts a plan from Your weeks', (
+  testWidgets('a plan started from Your weeks stays too when the service ends '
+      'the session', (tester) async {
+    await pump(tester, signedIn: true);
+    await tap(tester, 'Your weeks');
+    await toWeek(tester);
+    weeks.saves.add(refusal(PlannerErrorKind.signedOut));
+    auth.refreshes.add(const AuthException(AuthErrorKind.refused));
+    await tap(tester, 'Save week');
+    expect(find.text('This week'), findsOneWidget);
+    expect(
+      find.text('You were signed out. Sign in again to save this week.'),
+      findsOneWidget,
+    );
+    for (final back in [
+      'STORES',
+      'STEP 3 OF 4',
+      'STEP 2 OF 4',
+      'STEP 1 OF 4',
+    ]) {
+      await tap(tester, back);
+    }
+    expect(find.text('Your weeks'), findsNothing);
+    expect(find.text('Continue with email'), findsOneWidget);
+  });
+
+  testWidgets('a week opened again while its swap runs gets the swap', (
     tester,
   ) async {
     await pump(tester, signedIn: true);
+    planner.known['old'] = savedWeek('old').week;
+    await openSaved(tester, 'old');
+    final before = savedWeek('old').week.first.meals.first;
+    planner.gate = Completer<void>();
+    await tester.tap(find.bySemanticsLabel('Swap breakfast'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('YOUR WEEKS'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open week'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Swapping this meal'), findsOneWidget);
+    planner.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text(nextAlternative(before).name), findsOneWidget);
+    expect(weeks.calls.last, 'save old access-1');
+  });
+
+  testWidgets('a plan the planner lost says what to do, and doing it helps', (
+    tester,
+  ) async {
+    await pump(tester, signedIn: true);
+    await toWeek(tester);
+    weeks.saves.add(refusal(PlannerErrorKind.notFound));
+    await tap(tester, 'Save week');
+    expect(
+      find.text(
+        'The planner no longer has this week, so it cannot be saved. Go back '
+        'and build it again to save it.',
+      ),
+      findsOneWidget,
+    );
+    await tap(tester, 'Save week');
+    expect(weeks.calls, ['save plan-1 access-1']);
+    await tap(tester, 'STORES');
+    await tap(tester, 'Build my plan (2)');
+    expect(planner.ids, ['plan-1', 'plan-2']);
+    await tap(tester, 'Save week');
+    expect(find.text('Saved'), findsOneWidget);
+    expect(weeks.calls.last, 'save plan-2 access-1');
+  });
+
+  testWidgets('someone with nothing saved starts a plan from Your weeks, and '
+      'finds it there on the way back', (tester) async {
+    await pump(tester, signedIn: true);
     await tap(tester, 'Your weeks');
-    await tap(tester, 'Find my calorie target');
-    expect(find.text('Tell us about you'), findsOneWidget);
-    await tap(tester, 'STEP 1 OF 4');
+    expect(find.text('No saved weeks yet'), findsOneWidget);
+    await toWeek(tester);
+    await tap(tester, 'Save week');
+    for (final back in [
+      'STORES',
+      'STEP 3 OF 4',
+      'STEP 2 OF 4',
+      'STEP 1 OF 4',
+    ]) {
+      await tap(tester, back);
+    }
     expect(find.text('Your weeks'), findsOneWidget);
-    expect(find.text('Signed in as ana@example.com'), findsOneWidget);
-    expect(find.text('Find my calorie target'), findsOneWidget);
+    expect(find.text('No saved weeks yet'), findsNothing);
+    expect(find.text('Open week'), findsOneWidget);
   });
 }
 

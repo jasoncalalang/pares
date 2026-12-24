@@ -80,11 +80,18 @@ Accounts? accountsFor({
       'MEALPAL_AUTH_KEY together',
     );
   }
+  final service = _address(authUrl, 'MEALPAL_AUTH_URL', release: release);
+  // Supabase shows a project's address without it, and then every call would
+  // be a 404 that reads as "sign-in is not working".
+  if (!service.path.endsWith('/auth/v1')) {
+    throw ArgumentError.value(
+      authUrl,
+      'MEALPAL_AUTH_URL',
+      'must end in /auth/v1',
+    );
+  }
   return Accounts(
-    auth: SupabaseAuth(
-      _address(authUrl, 'MEALPAL_AUTH_URL', release: release),
-      apiKey: authKey,
-    ),
+    auth: SupabaseAuth(service, apiKey: authKey),
     weeks: HttpSavedWeeks(
       _address(serverUrl, 'MEALPAL_SERVER_URL', release: release),
       appKey: appKey,
@@ -156,6 +163,9 @@ class _FlowState extends State<_Flow> {
   Route<void>? _openedRoute;
   Route<void>? _yourWeeksRoute;
 
+  /// The first step of the plan being made.
+  Route<void>? _planRoute;
+
   @override
   void initState() {
     super.initState();
@@ -165,7 +175,8 @@ class _FlowState extends State<_Flow> {
         accounts.auth,
         accounts.store,
       )..addListener(_accountChanged);
-      _saved = SavedWeeksController(account, accounts.weeks);
+      _saved = SavedWeeksController(account, accounts.weeks)
+        ..onPlanGone = (planId) => _plan.planGone(planId);
       unawaited(account.restore());
     }
     _plan = _controller();
@@ -188,8 +199,14 @@ class _FlowState extends State<_Flow> {
   /// A plan being made needs no account and stays.
   void _accountChanged() {
     if (_account!.isSignedIn) return;
-    if (_yourWeeksRoute?.isActive ?? false) {
-      Navigator.of(context).popUntil((route) => route.isFirst);
+    final yourWeeks = _yourWeeksRoute;
+    if (yourWeeks != null && yourWeeks.isActive) {
+      if (_planRoute?.isActive ?? false) {
+        // Started from Your weeks, which is under it.
+        Navigator.of(context).removeRoute(yourWeeks);
+      } else {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
     }
     _letGoOfOpened();
   }
@@ -225,13 +242,11 @@ class _FlowState extends State<_Flow> {
       _yourWeeksRoute = _push(context, Builder(builder: _yourWeeks));
 
   void _open(BuildContext context, SavedWeek week) {
-    _letGoOfOpened();
-    final WeekPlanController controller;
-    if (_plan.planId == week.planId) {
-      controller = _plan;
-    } else {
-      controller = _opened = _controller();
-    }
+    // One controller a plan, so that a swap still running is not lost.
+    if (_opened?.planId != week.planId) _letGoOfOpened();
+    final controller = _plan.planId == week.planId
+        ? _plan
+        : _opened ??= _controller();
     controller.open(week);
     _openedRoute = _push(
       context,
@@ -254,6 +269,9 @@ class _FlowState extends State<_Flow> {
           FadeTransition(opacity: animation, child: child),
     );
   }
+
+  void _startPlan(BuildContext context) =>
+      _planRoute = _push(context, Builder(builder: _bodyStats));
 
   Widget _bodyStats(BuildContext context) => BodyStatsScreen(
     draft: _draft,
@@ -301,7 +319,7 @@ class _FlowState extends State<_Flow> {
     weeks: _saved!,
     onBack: () => Navigator.of(context).pop(),
     onOpen: (week) => _open(context, week),
-    onStart: () => _push(context, Builder(builder: _bodyStats)),
+    onStart: () => _startPlan(context),
   );
 
   Widget _savedWeek(
@@ -350,7 +368,7 @@ class _FlowState extends State<_Flow> {
   Widget build(BuildContext context) {
     return WelcomeScreen(
       exampleDay: sampleWeek().first,
-      onStart: () => _push(context, Builder(builder: _bodyStats)),
+      onStart: () => _startPlan(context),
       account: _account,
       onSignIn: () => _signIn(context),
       onYourWeeks: () => _showYourWeeks(context),

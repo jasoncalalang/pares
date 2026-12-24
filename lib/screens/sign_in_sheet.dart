@@ -55,6 +55,7 @@ class _SignInState extends State<_SignIn> {
   @override
   void initState() {
     super.initState();
+    _account.addListener(_signedIn);
     _email.addListener(_typed);
     _code.addListener(_typed);
     if (_onCode) _waitToResend();
@@ -63,12 +64,22 @@ class _SignInState extends State<_SignIn> {
 
   @override
   void dispose() {
+    _account.removeListener(_signedIn);
     _resendTimer?.cancel();
     _email.dispose();
     _code.dispose();
     _emailFocus.dispose();
     _codeFocus.dispose();
     super.dispose();
+  }
+
+  /// Closes the sheet, also when it was a check from before it was closed and
+  /// opened again that signed the person in. Someone who is elsewhere by then
+  /// stays there.
+  void _signedIn() {
+    if (_account.isSignedIn && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   void _typed() => setState(() => _error = null);
@@ -93,9 +104,9 @@ class _SignInState extends State<_SignIn> {
 
   Future<void> _run(
     Future<void> Function() call,
-    String Function(AuthErrorKind) copy,
-    VoidCallback done,
-  ) async {
+    String Function(AuthErrorKind) copy, [
+    VoidCallback? done,
+  ]) async {
     setState(() {
       _busy = true;
       _resent = false;
@@ -107,12 +118,13 @@ class _SignInState extends State<_SignIn> {
     } on AuthException catch (e) {
       error = copy(e.kind);
     }
-    if (!mounted) return;
+    // Signed in, the sheet is on its way out as it is.
+    if (!mounted || _account.isSignedIn) return;
     setState(() {
       _busy = false;
       _error = error;
     });
-    if (error == null) done();
+    if (error == null) done?.call();
   }
 
   bool get _emailReady => !_busy && _address.hasMatch(_email.text.trim());
@@ -142,15 +154,10 @@ class _SignInState extends State<_SignIn> {
   );
 
   void _check() {
-    if (!_codeReady) return;
-    _run(() => _account.verifyCode(_code.text), _checkCopy, () {
-      // The person may have closed the sheet meanwhile, and be somewhere
-      // this pop must not take them back from.
-      if (ModalRoute.of(context)?.isCurrent ?? false) {
-        Navigator.of(context).pop(true);
-      }
-    });
+    if (_codeReady) _run(() => _account.verifyCode(_code.text), _checkCopy);
   }
+
+  void _close() => Navigator.of(context).pop();
 
   void _changeEmail() {
     _resendTimer?.cancel();
@@ -192,6 +199,7 @@ class _SignInState extends State<_SignIn> {
     return MpSheetBody(
       key: const ValueKey('email'),
       title: 'Sign in with email',
+      onClose: _close,
       children: [
         Text(
           'We email you a code, so there is no password to remember. A new '
@@ -233,6 +241,7 @@ class _SignInState extends State<_SignIn> {
     return MpSheetBody(
       key: const ValueKey('code'),
       title: 'Check your email',
+      onClose: _close,
       children: [
         Semantics(
           liveRegion: true,

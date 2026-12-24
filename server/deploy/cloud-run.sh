@@ -10,6 +10,7 @@
 #   mealpal-db-url          the database's JDBC URL: prices, and saved weeks
 #   anthropic-webhook-key   the Console webhook's signing key
 # ACCOUNTS_ISSUER=https://<project ref>.supabase.co/auth/v1 on deploy turns accounts on; they need the database.
+# Later releases keep it from the running service; ACCOUNTS_ISSUER=off turns accounts off.
 set -euo pipefail
 
 : "${PROJECT:?set PROJECT to the Google Cloud project id}"
@@ -23,6 +24,18 @@ LOCK="anthropic/claude-lock.json"
 SECRETS=""
 list_secrets() { SECRETS=$(gcloud secrets list --project "$PROJECT" --format 'value(name.basename())'); }
 has_secret() { grep -qx "$1" <<<"$SECRETS"; }
+
+# The issuer the running service has, or nothing: a deploy replaces every variable, so what is not passed
+# again is gone. Listed first for the same reason as the secrets: describe fails alike for "no such
+# service" and for no connection.
+live_issuer() {
+  local found service
+  found=$(gcloud run services list --project "$PROJECT" --region "$REGION" --format 'value(metadata.name)')
+  grep -qx "$SERVICE" <<<"$found" || return 0
+  service=$(gcloud run services describe "$SERVICE" --project "$PROJECT" --region "$REGION" --format json)
+  jq -r '.spec.template.spec.containers[0].env[]?
+    | select(.name == "MEALPAL_ACCOUNTS_ISSUER") | .value // empty' <<<"$service"
+}
 
 case "${1:-}" in
   setup)
@@ -54,10 +67,12 @@ case "${1:-}" in
     else
       echo "no mealpal-db-url secret: plans will use the meal bank's estimated prices" >&2
     fi
-    if [ -n "${ACCOUNTS_ISSUER:-}" ]; then
-      vars+=",MEALPAL_ACCOUNTS_ISSUER=${ACCOUNTS_ISSUER}"
+    issuer="${ACCOUNTS_ISSUER:-}"
+    if [ -z "$issuer" ]; then issuer=$(set -e; live_issuer); fi
+    if [ -n "$issuer" ] && [ "$issuer" != off ]; then
+      vars+=",MEALPAL_ACCOUNTS_ISSUER=${issuer}"
     else
-      echo "ACCOUNTS_ISSUER is not set: nobody will be able to sign in" >&2
+      echo "accounts are off: nobody will be able to sign in" >&2
     fi
     if has_secret anthropic-webhook-key; then
       store=$(jq -er '.resources["./memory_stores/price-book.yaml"].id' "$LOCK") || {

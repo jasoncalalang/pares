@@ -237,8 +237,15 @@ After [Turn it on in the cloud](#turn-it-on-in-the-cloud), steps 1 and 2:
    two emails an hour for the whole project. Decide on a CAPTCHA before the
    first release: an installed app that sends no CAPTCHA token cannot sign in
    once one is required.
-3. Deploy with
-   `ACCOUNTS_ISSUER=https://<project ref>.supabase.co/auth/v1 deploy/cloud-run.sh deploy`.
+3. Let the service read the database secret, then deploy with the issuer:
+
+   ```sh
+   PROJECT=<project id> deploy/cloud-run.sh setup
+   PROJECT=<project id> ACCOUNTS_ISSUER=https://<project ref>.supabase.co/auth/v1 deploy/cloud-run.sh deploy
+   ```
+
+   Later releases keep the issuer the running service has, so the plain
+   `deploy` leaves accounts on. `ACCOUNTS_ISSUER=off` turns them off.
 
 A store release with accounts also needs a privacy policy link and, for Google
 Play, a web page or address where someone who has removed the app can ask for
@@ -424,10 +431,11 @@ python3 -I tools/usda/check_bank.py src/main/resources/meal-bank.json
 `./gradlew postgresTest` runs the tests tagged `postgres` (the price book's
 store and the saved weeks') against a real Postgres. Point `MEALPAL_TEST_DATABASE_URL` at one the
 tests may create and drop databases in; each test class builds its own from
-`supabase/migrations/`:
+`supabase/migrations/`. The one `npx supabase start` runs will do, and what
+you keep in it is not touched:
 
 ```sh
-MEALPAL_TEST_DATABASE_URL='jdbc:postgresql://127.0.0.1:5432/postgres?user=postgres' ./gradlew postgresTest
+MEALPAL_TEST_DATABASE_URL='jdbc:postgresql://127.0.0.1:54322/postgres?user=postgres&password=postgres' ./gradlew postgresTest
 ```
 
 CI runs both, with Postgres 17 as Supabase runs.

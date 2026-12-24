@@ -108,10 +108,18 @@ class WeekPlanController extends ChangeNotifier {
     _begin(brief);
   }
 
+  /// Whether the planner no longer has this week's plan.
+  bool get isGone => _closed;
+
   /// Shows [saved] at once, then asks the planner whether its plan can still
-  /// be changed and whether a swap finished after it was saved.
+  /// be changed and whether a swap finished after it was saved. A swap that
+  /// already runs here on the same plan goes on instead.
   void open(SavedWeek saved) {
     if (_disposed) return;
+    if (_planId == saved.planId && _swapping != null) {
+      _opened = true;
+      return;
+    }
     _reset(saved.brief);
     _status = PlanStatus.ready;
     _week = saved.week;
@@ -131,6 +139,13 @@ class WeekPlanController extends ChangeNotifier {
     _swapping = (day, slot);
     notifyListeners();
     unawaited(_runSwap(++_generation, id, day, slot));
+  }
+
+  /// Something else found that the planner no longer has the plan [planId].
+  void planGone(String planId) {
+    if (_disposed || _planId != planId || _status != PlanStatus.ready) return;
+    _close();
+    notifyListeners();
   }
 
   void _begin(PlanBrief brief) {
