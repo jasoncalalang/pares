@@ -195,6 +195,24 @@ void main() {
     expect(gone.bottom, lessThan(844));
   });
 
+  testWidgets('why a week did not open goes when that week is removed', (
+    tester,
+  ) async {
+    await pump(tester);
+    fakes.weeks.lists.add([_summary('p1', day)]);
+    await show(tester);
+    fakes.weeks.reads.add(refusal(PlannerErrorKind.network));
+    await tester.tap(find.text('Open week'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not open that week.'), findsOneWidget);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove week'));
+    await tester.pumpAndSettle();
+    expect(find.text('No saved weeks yet'), findsOneWidget);
+    expect(find.textContaining('Could not open that week.'), findsNothing);
+  });
+
   testWidgets('removes a week only after a yes', (tester) async {
     final handle = tester.ensureSemantics();
     await pump(tester);

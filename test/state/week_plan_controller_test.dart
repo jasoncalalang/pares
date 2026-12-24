@@ -811,7 +811,8 @@ void main() {
       });
     });
 
-    test('keeps the saved week when the last swap changed nothing', () {
+    test('takes an earlier swap that was not saved, also when the last one '
+        'changed nothing', () {
       fakeAsync((async) {
         final changed = <String>[];
         planner.fetchReplies.add(
@@ -820,10 +821,11 @@ void main() {
         final c = WeekPlanController(planner, onWeekChanged: changed.add)
           ..open(savedWeek('p1'));
         async.flushMicrotasks();
-        expect(c.week!.first.meals[1].id, isNot('another-dish'));
+        expect(c.week!.first.meals[1].id, 'another-dish');
+        // About a swap from before the week was opened.
         expect(c.notice, isNull);
         expect(c.canSwap, isTrue);
-        expect(changed, isEmpty);
+        expect(changed, ['p1']);
         c.dispose();
       });
     });
@@ -906,6 +908,49 @@ void main() {
     });
   });
 
+  test('opened again while a swap runs, an earlier swap that was not saved is '
+      'announced once that swap ends, however it ends', () {
+    fakeAsync((async) {
+      final before = sampleWeek();
+      final swapped = [
+        DayPlan(
+          weekday: before.first.weekday,
+          meals: before.first.meals.reversed.toList(),
+        ),
+        ...before.skip(1),
+      ];
+      for (final reply in [
+        ready(week: swapped, message: 'No other lunch fits.'),
+        err(PlannerErrorKind.unavailable),
+        err(PlannerErrorKind.busy),
+        err(PlannerErrorKind.notFound),
+      ]) {
+        final changed = <String>[];
+        final answer = Completer<Object>();
+        planner.fetchReplies.add(ready());
+        planner.swapReplies
+          ..add(ready(week: swapped))
+          ..add(answer.future);
+        final c = WeekPlanController(planner, onWeekChanged: changed.add)
+          ..open(savedWeek('p1'));
+        async.flushMicrotasks();
+        c.swap(Weekday.mon, MealSlot.breakfast);
+        async.flushMicrotasks();
+        expect(changed, ['p1']);
+        // That save failed, so the saved copy is still the one from before.
+        c
+          ..swap(Weekday.mon, MealSlot.lunch)
+          ..open(savedWeek('p1'));
+        expect(changed, ['p1']);
+        answer.complete(reply);
+        async.flushMicrotasks();
+        expect(changed, ['p1', 'p1'], reason: '$reply');
+        expect(c.week!.first.meals.first.id, swapped.first.meals.first.id);
+        c.dispose();
+      }
+    });
+  });
+
   test('told that its plan is gone it keeps the week, and the same choices '
       'start a new plan', () {
     fakeAsync((async) {
@@ -920,7 +965,11 @@ void main() {
       expect(c.canSwap, isFalse);
       expect(c.isGone, isTrue);
       expect(c.week, hasLength(7));
-      expect(c.notice, contains('can no longer be changed'));
+      expect(
+        c.notice,
+        'This week can no longer be changed. Its meals and grocery list are '
+        'still here. To save it, go back and build it again.',
+      );
       c.build(brief());
       async.flushMicrotasks();
       expect(c.planId, 'p2');

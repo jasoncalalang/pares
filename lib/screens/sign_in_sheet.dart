@@ -282,6 +282,8 @@ class _SignInState extends State<_SignIn> {
           const SizedBox(height: MpSpacing.md),
         ],
         MpSecondaryButton(
+          // The lines around it come and go, and the focus must stay on it.
+          key: const ValueKey('resend'),
           label: 'Send a new code',
           onPressed: _busy || !_canResend ? null : _resend,
         ),

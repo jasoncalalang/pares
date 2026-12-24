@@ -232,31 +232,36 @@ class _ConfirmState extends State<_Confirm> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_running,
-      child: MpSheetBody(
-        title: widget.title,
-        children: [
-          Text(
-            widget.body,
-            style: MpTypography.body().copyWith(color: context.mp.muted),
-          ),
-          if (_failure != null) ...[
-            const SizedBox(height: MpSpacing.md),
-            MpNotice(_failure!),
+      // The scrim is a second "keep" for a screen reader, and it goes with the
+      // button while this runs.
+      child: BlockSemantics(
+        blocking: _running,
+        child: MpSheetBody(
+          title: widget.title,
+          children: [
+            Text(
+              widget.body,
+              style: MpTypography.body().copyWith(color: context.mp.muted),
+            ),
+            if (_failure != null) ...[
+              const SizedBox(height: MpSpacing.md),
+              MpNotice(_failure!),
+            ],
+            const SizedBox(height: MpSpacing.xl),
+            MpCta(
+              label: _running ? widget.confirming : widget.confirm,
+              icon: widget.icon,
+              iconLeading: true,
+              onPressed: _running ? null : _run,
+            ),
+            const SizedBox(height: MpSpacing.tileGap),
+            MpSecondaryButton(
+              label: widget.keep,
+              autofocus: true,
+              onPressed: _running ? null : () => Navigator.of(context).pop(),
+            ),
           ],
-          const SizedBox(height: MpSpacing.xl),
-          MpCta(
-            label: _running ? widget.confirming : widget.confirm,
-            icon: widget.icon,
-            iconLeading: true,
-            onPressed: _running ? null : _run,
-          ),
-          const SizedBox(height: MpSpacing.tileGap),
-          MpSecondaryButton(
-            label: widget.keep,
-            autofocus: true,
-            onPressed: _running ? null : () => Navigator.of(context).pop(),
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mealpal_ph/mealpal_ph.dart';
 import 'package:mealpal_ph/screens/sign_in_sheet.dart';
@@ -211,6 +212,23 @@ void main() {
     expect(find.text('Sign in with email'), findsOneWidget);
     expect(tester.widget<TextField>(field).controller!.text, 'ana@example.com');
     expect(account.pendingEmail, isNull);
+  });
+
+  testWidgets('asked for by keyboard, a new code leaves the focus on its '
+      'button', (tester) async {
+    await pump(tester);
+    await send(tester);
+    await tester.enterText(field, '12345678');
+    await tester.pump(const Duration(seconds: 61));
+    // Past Sign in.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('A new code is on its way.'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(auth.calls, ['send ana@example.com', 'send ana@example.com']);
   });
 
   testWidgets('closed for the mail app and opened again, it is still on the '

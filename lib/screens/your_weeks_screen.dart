@@ -40,8 +40,9 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
   /// The week being read.
   String? _opening;
 
-  /// The last week that did not open, where it stood in the list, and why.
-  (String planId, int place, String why)? _notOpened;
+  /// The last week that did not open and why, with the place it had in the
+  /// list when it turned out to be gone from there.
+  (String planId, int? gonePlace, String why)? _notOpened;
 
   @override
   void initState() {
@@ -64,7 +65,11 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
     if (!mounted) return;
     setState(() {
       _opening = null;
-      if (failure != null) _notOpened = (planId, place, failure);
+      if (failure == null) return;
+      final gone = !(widget.weeks.weeks ?? const []).any(
+        (w) => w.planId == planId,
+      );
+      _notOpened = (planId, gone ? place : null, failure);
     });
     // Gone back, or asked about something else, while it was read.
     if (week != null && (ModalRoute.of(context)?.isCurrent ?? true)) {
@@ -155,7 +160,7 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
   );
 
   List<Widget> _cards(List<SavedWeekSummary> weeks) {
-    final (missed, place, why) = _notOpened ?? (null, 0, '');
+    final (missed, place, why) = _notOpened ?? (null, null, '');
     final cards = <Widget>[
       for (final week in weeks)
         _WeekCard(
@@ -171,7 +176,7 @@ class _YourWeeksScreenState extends State<YourWeeksScreen> {
         ),
     ];
     // Gone from the list: say so in its place, where the person is looking.
-    if (missed != null && !weeks.any((w) => w.planId == missed)) {
+    if (place != null) {
       cards.insert(math.min(place, cards.length), MpNotice(why));
     }
     return [
@@ -312,7 +317,7 @@ class _StateCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                MpWholeWords(
                   title,
                   style: MpTypography.rowTitle().copyWith(color: c.ink),
                 ),

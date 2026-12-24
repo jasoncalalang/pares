@@ -164,8 +164,7 @@ void main() {
       expect(gone, ['p1']);
       expect(
         weeks.saveFailureOf('p1'),
-        'The planner no longer has this week, so it cannot be saved. Go back '
-        'and build it again to save it.',
+        'The planner no longer has this week, so it cannot be saved.',
       );
     });
 
@@ -181,8 +180,7 @@ void main() {
         ),
         (
           PlannerErrorKind.notFound,
-          'The planner no longer has this week, so it cannot be saved. Go '
-              'back and build it again to save it.',
+          'The planner no longer has this week, so it cannot be saved.',
         ),
         (
           PlannerErrorKind.unavailable,

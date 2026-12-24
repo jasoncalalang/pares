@@ -176,7 +176,10 @@ class _FlowState extends State<_Flow> {
         accounts.store,
       )..addListener(_accountChanged);
       _saved = SavedWeeksController(account, accounts.weeks)
-        ..onPlanGone = (planId) => _plan.planGone(planId);
+        ..onPlanGone = (planId) {
+          _plan.planGone(planId);
+          _opened?.planGone(planId);
+        };
       unawaited(account.restore());
     }
     _plan = _controller();

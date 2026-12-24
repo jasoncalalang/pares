@@ -44,6 +44,11 @@ class WeekPlanController extends ChangeNotifier {
   /// The week came from [open], so it outlives its plan.
   bool _opened = false;
 
+  /// The saved copy of a week that was opened again while a swap ran here. An
+  /// earlier swap may be missing from it, so it is what the week is held
+  /// against when the swap ends.
+  List<DayPlan>? _kept;
+
   /// Whether the planner still has an opened week's plan is not known yet.
   bool _checking = false;
 
@@ -118,6 +123,7 @@ class WeekPlanController extends ChangeNotifier {
     if (_disposed) return;
     if (_planId == saved.planId && _swapping != null) {
       _opened = true;
+      _kept = saved.week;
       return;
     }
     _reset(saved.brief);
@@ -164,6 +170,7 @@ class WeekPlanController extends ChangeNotifier {
     _rejected = false;
     _swapping = null;
     _opened = false;
+    _kept = null;
     _checking = false;
     _closed = false;
   }
@@ -182,9 +189,8 @@ class WeekPlanController extends ChangeNotifier {
       final week = snap.week;
       if (snap.status != PlanStatus.ready || week == null) {
         _close();
-      } else if (snap.message == null) {
-        // A message means the last swap changed nothing, so the week that
-        // was saved is still the one to show.
+      } else {
+        // Its message is about a swap from before this week was opened.
         _take(id, week);
       }
     } on PlannerException catch (e) {
@@ -199,9 +205,11 @@ class WeekPlanController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Shows [week] and reports it when its meals are not the ones on screen.
+  /// Shows [week] and reports it when its meals are not the ones on screen,
+  /// or not those of the saved copy.
   void _take(String id, List<DayPlan> week) {
-    final before = _week;
+    final before = _kept ?? _week;
+    _kept = null;
     _week = week;
     if (before == null || !listEquals(_meals(before), _meals(week))) {
       onWeekChanged?.call(id);
@@ -215,10 +223,11 @@ class WeekPlanController extends ChangeNotifier {
 
   /// Keeps the week readable after its plan is gone.
   void _close() {
-    _closed = true;
-    _notice =
+    const gone =
         'This week can no longer be changed. Its meals and grocery list are '
         'still here.';
+    _closed = true;
+    _notice = _opened ? gone : '$gone To save it, go back and build it again.';
   }
 
   Future<void> _runBuild(int gen, PlanBrief brief) async {
@@ -276,6 +285,8 @@ class WeekPlanController extends ChangeNotifier {
           'check this week again in a moment.';
     }
     _swapping = null;
+    final week = _week;
+    if (_kept != null && week != null) _take(id, week);
     notifyListeners();
   }
 

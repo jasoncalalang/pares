@@ -357,10 +357,7 @@ void main() {
     weeks.saves.add(refusal(PlannerErrorKind.notFound));
     await tap(tester, 'Save week');
     expect(
-      find.text(
-        'The planner no longer has this week, so it cannot be saved. Go back '
-        'and build it again to save it.',
-      ),
+      find.textContaining('To save it, go back and build it again.'),
       findsOneWidget,
     );
     await tap(tester, 'Save week');
@@ -371,6 +368,33 @@ void main() {
     await tap(tester, 'Save week');
     expect(find.text('Saved'), findsOneWidget);
     expect(weeks.calls.last, 'save plan-2 access-1');
+  });
+
+  testWidgets('an opened week whose plan is gone stops offering what cannot '
+      'be done', (tester) async {
+    await pump(tester, signedIn: true);
+    planner.known['old'] = savedWeek('old').week;
+    await openSaved(tester, 'old');
+    weeks.saves
+      ..add(refusal(PlannerErrorKind.network))
+      ..add(refusal(PlannerErrorKind.notFound));
+    await tester.tap(find.bySemanticsLabel('Swap breakfast'));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Save week');
+    expect(
+      find.text('The planner no longer has this week, so it cannot be saved.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'This week can no longer be changed. Its meals and grocery list are '
+        'still here.',
+      ),
+      findsOneWidget,
+    );
+    final calls = weeks.calls.length;
+    await tap(tester, 'Save week');
+    expect(weeks.calls, hasLength(calls));
   });
 
   testWidgets('someone with nothing saved starts a plan from Your weeks, and '

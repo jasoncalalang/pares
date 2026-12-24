@@ -235,8 +235,7 @@ class SavedWeeksController extends ChangeNotifier {
     PlannerErrorKind.busy =>
       'This week is still being changed. Save it again in a moment.',
     PlannerErrorKind.notFound =>
-      'The planner no longer has this week, so it cannot be saved. Go back '
-          'and build it again to save it.',
+      'The planner no longer has this week, so it cannot be saved.',
     _ => _copy(e, 'save this week'),
   };
 

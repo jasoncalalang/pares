@@ -129,6 +129,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         ok(tester);
+        fakes.weeks.reads.add(refusal(PlannerErrorKind.network));
+        await tester.ensureVisible(find.text('Open week').first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open week').first);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Could not open'), findsOneWidget);
+        ok(tester);
         await tester.scrollUntilVisible(
           find.text('Delete account'),
           200,
@@ -140,6 +147,25 @@ void main() {
         await tester.tap(find.text('Delete account'));
         await tester.pumpAndSettle();
         expect(find.text('Delete your account?'), findsOneWidget);
+        ok(tester);
+      });
+
+      testWidgets('Your weeks that did not load, at $at', (tester) async {
+        await prepare(tester, scale: scale, size: size);
+        fakes.weeks.lists.add(refusal(PlannerErrorKind.network));
+        await tester.pumpWidget(
+          host(
+            YourWeeksScreen(
+              account: account,
+              weeks: weeks,
+              onBack: () {},
+              onOpen: (_) {},
+              onStart: () {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Could not'), findsOneWidget);
         ok(tester);
       });
 

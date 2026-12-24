@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -271,11 +272,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Tappable for a screen reader: the button, or the scrim of the same name.
+    SemanticsFinder offers() => find.semantics.byPredicate(
+      (node) =>
+          node.label == 'Keep it' &&
+          node.getSemanticsData().hasAction(SemanticsAction.tap),
+    );
+
     await tryToLeave();
     expect(find.text('Removing the week'), findsOneWidget);
+    expect(offers(), findsNothing);
     answer.complete('It did not work.');
     await tester.pumpAndSettle();
     expect(find.text('It did not work.'), findsOneWidget);
+    expect(offers(), findsWidgets);
     answer = Completer<String?>();
     await tester.tap(find.text('Remove week'));
     await tester.pumpAndSettle();
@@ -288,7 +298,7 @@ void main() {
     await tester.tap(find.text('Keep it'));
     await tester.pumpAndSettle();
     expect(find.text('Remove this week?'), findsNothing);
-  });
+  }, variant: TargetPlatformVariant.mobile());
 
   testWidgets('a day strip without dates reads and shows only the days', (
     tester,
